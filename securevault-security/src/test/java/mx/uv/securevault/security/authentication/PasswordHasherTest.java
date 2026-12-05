@@ -1,6 +1,7 @@
 package mx.uv.securevault.security.authentication;
 
 import java.util.Optional;
+import mx.uv.securevault.security.exceptions.CryptographyException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -16,7 +17,7 @@ class PasswordHasherTest
     private final PasswordHasher passwordHasher = new PasswordHasher();
 
     @Test
-    void hashShouldVerifyCorrectPasswordAndClearInputs()
+    void hashShouldVerifyCorrectPasswordAndClearInputs() throws CryptographyException
     {
         char[] password = "Prueba-ñ-123".toCharArray();
         Optional<String> storedHash = passwordHasher.hash(password);
@@ -29,7 +30,7 @@ class PasswordHasherTest
     }
 
     @Test
-    void verifyShouldRejectIncorrectPassword()
+    void verifyShouldRejectIncorrectPassword() throws CryptographyException
     {
         char[] candidate = "Incorrecta-123".toCharArray();
         assertFalse(passwordHasher.verify(candidate, REFERENCE_HASH));
@@ -37,7 +38,7 @@ class PasswordHasherTest
     }
 
     @Test
-    void hashShouldGenerateDifferentSalts()
+    void hashShouldGenerateDifferentSalts() throws CryptographyException
     {
         Optional<String> first = passwordHasher.hash("Prueba-ñ-123".toCharArray());
         Optional<String> second = passwordHasher.hash("Prueba-ñ-123".toCharArray());
@@ -47,7 +48,7 @@ class PasswordHasherTest
     }
 
     @Test
-    void verifyShouldRejectMalformedHashAndInvalidInput()
+    void verifyShouldRejectMalformedHashAndInvalidInput() throws CryptographyException
     {
         char[] candidate = "Prueba-ñ-123".toCharArray();
         assertFalse(passwordHasher.verify(candidate, REFERENCE_HASH.replace("m=19456", "m=99999999")));
@@ -58,7 +59,7 @@ class PasswordHasherTest
     }
 
     @Test
-    void verifyShouldAcceptReferenceHash()
+    void verifyShouldAcceptReferenceHash() throws CryptographyException
     {
         assertTrue(passwordHasher.verify("Prueba-ñ-123".toCharArray(), REFERENCE_HASH));
     }
