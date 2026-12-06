@@ -15,10 +15,9 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
-import mx.uv.securevault.contracts.communication.TlsFrameChannel;
-import mx.uv.securevault.contracts.exceptions.CommunicationException;
-import mx.uv.securevault.contracts.protocol.PingProtocol;
+import mx.uv.securevault.contracts.communication.ConnectionState;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
+import mx.uv.securevault.security.authentication.PskConfiguration;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
@@ -28,8 +27,13 @@ public final class ServerPingSmokeTest
     private static final Logger LOGGER = Logger.getLogger(ServerPingSmokeTest.class.getName());
 
     private final TlsSocketConnector connector = new TlsSocketConnector();
-    private final TlsFrameChannel channel = new TlsFrameChannel();
-    private final PingProtocol protocol = new PingProtocol();
+
+    private final ServerRequestHandler handler;
+
+    ServerPingSmokeTest(byte[] key)
+    {
+        handler = new ServerRequestHandler(key);
+    }
 
     public static void main(String[] args)
     {
@@ -42,14 +46,22 @@ public final class ServerPingSmokeTest
             {
                 ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
                 SSLContext context = reader.readServerContext(Paths.get(args[0]));
-                ServerPingSmokeTest test = new ServerPingSmokeTest();
-                success = test.run(context);
+                Optional<byte[]> configured = new PskConfiguration().load();
+                if (configured.isPresent())
+                {
+                    byte[] key = configured.get();
+                    try
+                    {
+                        ServerPingSmokeTest test = new ServerPingSmokeTest(key);
+                        success = test.run(context);
+                    }
+                    finally
+                    {
+                        Arrays.fill(key, (byte) 0);
+                    }
+                }
             }
             catch (CryptographyException exception)
-            {
-                System.err.println("No fue posible completar la prueba de comunicación segura.");
-            }
-            catch (CommunicationException exception)
             {
                 System.err.println("No fue posible completar la prueba de comunicación segura.");
             }
@@ -85,7 +97,7 @@ public final class ServerPingSmokeTest
         }
     }
 
-    boolean run(SSLContext context) throws IOException, CommunicationException
+    boolean run(SSLContext context) throws IOException
     {
         boolean success;
         InetSocketAddress address = new InetSocketAddress(InetAddress.getByName("localhost"), PORT);
@@ -104,45 +116,22 @@ public final class ServerPingSmokeTest
 
                 try (SSLSocket socket = (SSLSocket) listener.accept())
                 {
-                    connector.configureAcceptedSocket(socket);
-                    success = respond(socket);
+                    ConnectionState state = handler.handle(socket);
+                    success = state == ConnectionState.COMPLETED;
+                    if (!success)
+                    {
+                        System.err.println("Resultado del servidor: " + state);
+                    }
                 }
             }
         }
 
         if (success)
         {
-            System.out.println("PASS SERVIDOR: PING recibido y respuesta enviada.");
+            System.out.println("PASS SERVIDOR: PING M2M autenticado y respuesta enviada.");
         }
 
         return success;
     }
 
-    private boolean respond(SSLSocket socket) throws IOException, CommunicationException
-    {
-        boolean success = false;
-        Optional<byte[]> request = channel.receive(socket);
-
-        if (request.isPresent())
-        {
-            byte[] data = request.get();
-            boolean valid = protocol.isRequest(data);
-            Arrays.fill(data, (byte) 0);
-
-            if (valid)
-            {
-                Optional<byte[]> response = protocol.createResponse();
-                if (response.isPresent())
-                {
-                    success = channel.send(socket, response.get());
-                }
-            }
-            else
-            {
-                LOGGER.warning("El servidor de laboratorio rechazó una operación distinta de PING vacío.");
-            }
-        }
-
-        return success;
-    }
 }

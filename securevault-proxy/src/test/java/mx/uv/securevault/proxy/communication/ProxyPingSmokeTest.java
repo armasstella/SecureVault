@@ -16,32 +16,24 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
-import mx.uv.securevault.contracts.communication.TlsFrameChannel;
-import mx.uv.securevault.contracts.exceptions.CommunicationException;
-import mx.uv.securevault.contracts.protocol.PingProtocol;
+import mx.uv.securevault.contracts.communication.ConnectionState;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
-import mx.uv.securevault.security.encryption.HybridCipher;
+import mx.uv.securevault.security.authentication.PskConfiguration;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
 public final class ProxyPingSmokeTest
 {
     private static final int PROXY_PORT = 5506;
-    private static final int SERVER_PORT = 5505;
     private static final String HYBRID_ALIAS = "proxy-hybrid";
     private static final Logger LOGGER = Logger.getLogger(ProxyPingSmokeTest.class.getName());
 
     private final TlsSocketConnector connector = new TlsSocketConnector();
-    private final TlsFrameChannel channel = new TlsFrameChannel();
-    private final PingProtocol protocol = new PingProtocol();
-    private final HybridCipher hybridCipher = new HybridCipher();
-    private final SSLContext backendContext;
-    private final PrivateKey privateKey;
+    private final ProxyRequestHandler handler;
 
-    ProxyPingSmokeTest(SSLContext backendContext, PrivateKey privateKey)
+    ProxyPingSmokeTest(SSLContext backendContext, PrivateKey privateKey, byte[] key)
     {
-        this.backendContext = backendContext;
-        this.privateKey = privateKey;
+        handler = new ProxyRequestHandler(backendContext, privateKey, key);
     }
 
     public static void main(String[] args)
@@ -57,14 +49,22 @@ public final class ProxyPingSmokeTest
                 SSLContext identity = reader.readServerContext(Paths.get(args[0]));
                 SSLContext backend = reader.readClientContext(Paths.get(args[1]));
                 PrivateKey key = reader.readPrivateKey(Paths.get(args[2]), HYBRID_ALIAS);
-                ProxyPingSmokeTest test = new ProxyPingSmokeTest(backend, key);
-                success = test.run(identity);
+                Optional<byte[]> configured = new PskConfiguration().load();
+                if (configured.isPresent())
+                {
+                    byte[] psk = configured.get();
+                    try
+                    {
+                        ProxyPingSmokeTest test = new ProxyPingSmokeTest(backend, key, psk);
+                        success = test.run(identity);
+                    }
+                    finally
+                    {
+                        Arrays.fill(psk, (byte) 0);
+                    }
+                }
             }
             catch (CryptographyException exception)
-            {
-                System.err.println("No fue posible completar la prueba de comunicación segura.");
-            }
-            catch (CommunicationException exception)
             {
                 System.err.println("No fue posible completar la prueba de comunicación segura.");
             }
@@ -100,7 +100,7 @@ public final class ProxyPingSmokeTest
         }
     }
 
-    boolean run(SSLContext identity) throws IOException, CommunicationException, CryptographyException
+    boolean run(SSLContext identity) throws IOException
     {
         boolean success = false;
         InetSocketAddress address = new InetSocketAddress(InetAddress.getByName("localhost"), PROXY_PORT);
@@ -114,8 +114,12 @@ public final class ProxyPingSmokeTest
 
                 try (SSLSocket client = (SSLSocket) listener.accept())
                 {
-                    connector.configureAcceptedSocket(client);
-                    success = receiveRequest(client);
+                    ConnectionState state = handler.handle(client);
+                    success = state == ConnectionState.COMPLETED;
+                    if (!success)
+                    {
+                        System.err.println("Resultado del proxy: " + state);
+                    }
                 }
             }
         }
@@ -126,85 +130,10 @@ public final class ProxyPingSmokeTest
 
         if (success)
         {
-            System.out.println("PASS PROXY: petición descifrada y respuesta del servidor reenviada.");
+            System.out.println("PASS PROXY: petición autenticada mediante HMAC y respuesta reenviada.");
         }
 
         return success;
     }
 
-    private boolean receiveRequest(SSLSocket client)
-        throws IOException, CommunicationException, CryptographyException
-    {
-        boolean success = false;
-        Optional<byte[]> packet = channel.receive(client);
-
-        if (packet.isPresent())
-        {
-            Optional<byte[]> plaintext = hybridCipher.decrypt(packet.get(), privateKey, protocol.requestAssociatedData());
-            if (plaintext.isPresent())
-            {
-                success = relay(client, plaintext.get());
-            }
-            else
-            {
-                LOGGER.warning("El proxy de laboratorio rechazó el paquete híbrido.");
-            }
-        }
-
-        return success;
-    }
-
-    private boolean relay(SSLSocket client, byte[] request) throws IOException, CommunicationException
-    {
-        boolean success = false;
-
-        try
-        {
-            if (protocol.isRequest(request))
-            {
-                try (SSLSocket backend = (SSLSocket) backendContext.getSocketFactory().createSocket())
-                {
-                    connector.connect(backend, "localhost", SERVER_PORT);
-                    Optional<byte[]> response = channel.exchange(backend, request);
-                    if (response.isPresent())
-                    {
-                        success = forwardResponse(client, response.get());
-                    }
-                }
-            }
-            else
-            {
-                LOGGER.warning("El proxy de laboratorio rechazó una operación distinta de PING vacío.");
-            }
-        }
-        finally
-        {
-            Arrays.fill(request, (byte) 0);
-        }
-
-        return success;
-    }
-
-    private boolean forwardResponse(SSLSocket client, byte[] response) throws IOException, CommunicationException
-    {
-        boolean success = false;
-
-        try
-        {
-            if (protocol.isResponse(response))
-            {
-                success = channel.send(client, response);
-            }
-            else
-            {
-                LOGGER.warning("El proxy rechazó una respuesta de prueba inválida.");
-            }
-        }
-        finally
-        {
-            Arrays.fill(response, (byte) 0);
-        }
-
-        return success;
-    }
 }
