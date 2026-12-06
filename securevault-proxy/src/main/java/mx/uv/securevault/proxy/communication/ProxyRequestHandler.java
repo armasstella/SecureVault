@@ -2,6 +2,7 @@ package mx.uv.securevault.proxy.communication;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.security.PrivateKey;
@@ -11,6 +12,7 @@ import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
+import mx.uv.securevault.contracts.communication.ConnectionHandler;
 import mx.uv.securevault.contracts.communication.ConnectionState;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
@@ -21,7 +23,7 @@ import mx.uv.securevault.security.encryption.HybridCipher;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
-public final class ProxyRequestHandler
+public final class ProxyRequestHandler implements ConnectionHandler
 {
     private static final int SERVER_PORT = 5505;
     private static final String SERVER_HOST = "localhost";
@@ -32,16 +34,25 @@ public final class ProxyRequestHandler
     private final HybridCipher hybridCipher = new HybridCipher();
     private final M2mAuthenticator authenticator = new M2mAuthenticator(ProtocolLimits.MAX_MESSAGE_BYTES);
     private final SSLContext backendContext;
+    private final InetSocketAddress backendAddress;
     private final PrivateKey privateKey;
     private final byte[] key;
 
     public ProxyRequestHandler(SSLContext backendContext, PrivateKey privateKey, byte[] key)
     {
+        this(backendContext, privateKey, key, new InetSocketAddress(SERVER_HOST, SERVER_PORT));
+    }
+
+    public ProxyRequestHandler(SSLContext backendContext, PrivateKey privateKey, byte[] key,
+                               InetSocketAddress backendAddress)
+    {
         this.backendContext = backendContext;
         this.privateKey = privateKey;
         this.key = key;
+        this.backendAddress = backendAddress;
     }
 
+    @Override
     public ConnectionState handle(SSLSocket client)
     {
         ConnectionState state = ConnectionState.COMMUNICATION_FAILED;
@@ -144,7 +155,7 @@ public final class ProxyRequestHandler
         ConnectionState state = ConnectionState.NO_RESPONSE;
         try (SSLSocket backend = (SSLSocket) backendContext.getSocketFactory().createSocket())
         {
-            connector.connect(backend, SERVER_HOST, SERVER_PORT);
+            connector.connect(backend, backendAddress.getHostString(), backendAddress.getPort());
             Optional<byte[]> response = channel.exchange(backend, packet);
             if (response.isPresent())
             {

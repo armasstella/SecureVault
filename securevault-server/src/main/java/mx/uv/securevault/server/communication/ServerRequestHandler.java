@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
+import mx.uv.securevault.contracts.communication.ConnectionHandler;
 import mx.uv.securevault.contracts.communication.ConnectionState;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
@@ -18,7 +19,7 @@ import mx.uv.securevault.security.authentication.ReplayWindow;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
-public final class ServerRequestHandler
+public final class ServerRequestHandler implements ConnectionHandler
 {
     private static final Logger LOGGER = Logger.getLogger(ServerRequestHandler.class.getName());
     private final TlsSocketConnector connector = new TlsSocketConnector();
@@ -33,6 +34,7 @@ public final class ServerRequestHandler
         this.key = key;
     }
 
+    @Override
     public ConnectionState handle(SSLSocket socket)
     {
         ConnectionState state = ConnectionState.COMMUNICATION_FAILED;
