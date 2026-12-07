@@ -1,11 +1,11 @@
 package mx.uv.securevault.security.encryption;
 
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Optional;
-import mx.uv.securevault.security.exceptions.CryptographyException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -32,7 +32,7 @@ class RsaOaepCipherTest
     }
 
     @Test
-    void encryptAndDecryptAesKey() throws CryptographyException
+    void encryptAndDecryptAesKey() throws GeneralSecurityException
     {
         byte[] aesKey = new AesGcmCipher().generateKey();
         Optional<byte[]> encryptedKey = cipher.encryptKey(aesKey, keyPair.getPublic());
@@ -47,7 +47,7 @@ class RsaOaepCipherTest
     }
 
     @Test
-    void encryptSameKeyWithDifferentRandomness() throws CryptographyException
+    void encryptSameKeyWithDifferentRandomness() throws GeneralSecurityException
     {
         byte[] aesKey = new byte[AES_KEY_LENGTH];
         Optional<byte[]> first = cipher.encryptKey(aesKey, keyPair.getPublic());
@@ -59,7 +59,7 @@ class RsaOaepCipherTest
     }
 
     @Test
-    void rejectTamperedCiphertextAndWrongPrivateKey() throws CryptographyException
+    void rejectTamperedCiphertextAndWrongPrivateKey() throws GeneralSecurityException
     {
         byte[] aesKey = new byte[AES_KEY_LENGTH];
         Optional<byte[]> encryptedKey = cipher.encryptKey(aesKey, keyPair.getPublic());
@@ -72,7 +72,7 @@ class RsaOaepCipherTest
     }
 
     @Test
-    void rejectInvalidInputs() throws CryptographyException, NoSuchAlgorithmException
+    void rejectInvalidInputs() throws GeneralSecurityException
     {
         byte[] aesKey = new byte[AES_KEY_LENGTH];
         byte[] encryptedKey = new byte[ENCRYPTED_KEY_LENGTH];

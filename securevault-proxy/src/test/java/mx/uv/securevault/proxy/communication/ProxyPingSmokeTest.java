@@ -2,10 +2,7 @@ package mx.uv.securevault.proxy.communication;
 
 import java.io.Console;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.security.PrivateKey;
@@ -13,12 +10,12 @@ import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
+import mx.uv.securevault.contracts.communication.ConnectionScope;
 import mx.uv.securevault.contracts.communication.ConnectionState;
-import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.authentication.PskConfiguration;
+import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
@@ -40,7 +37,7 @@ public final class ProxyPingSmokeTest
     {
         boolean success = false;
         Console console = System.console();
-
+        byte[] psk = null;
         if (args.length == 3 && console != null)
         {
             try
@@ -52,74 +49,66 @@ public final class ProxyPingSmokeTest
                 Optional<byte[]> configured = new PskConfiguration().load();
                 if (configured.isPresent())
                 {
-                    byte[] psk = configured.get();
-                    try
-                    {
-                        ProxyPingSmokeTest test = new ProxyPingSmokeTest(backend, key, psk);
-                        success = test.run(identity);
-                    }
-                    finally
-                    {
-                        Arrays.fill(psk, (byte) 0);
-                    }
+                    psk = configured.get();
+                    ProxyPingSmokeTest test = new ProxyPingSmokeTest(backend, key, psk);
+                    success = test.run(identity);
                 }
             }
             catch (CryptographyException exception)
             {
                 System.err.println("No fue posible completar la prueba de comunicación segura.");
             }
-            catch (SocketTimeoutException exception)
-            {
-                LOGGER.warning("Se agotó el tiempo de espera del proxy de prueba.");
-            }
-            catch (SSLException exception)
-            {
-                LOGGER.warning("El proxy de prueba rechazó o perdió una conexión TLS.");
-            }
-            catch (SocketException exception)
-            {
-                LOGGER.warning("Falló un socket del proxy de prueba.");
-            }
-            catch (IOException exception)
-            {
-                LOGGER.severe("Falló la entrada o salida del proxy de prueba. Tipo: " + exception.getClass().getSimpleName());
-            }
             catch (InvalidPathException exception)
             {
                 LOGGER.severe("Una ruta de almacén del proxy no es válida.");
+            }
+            finally
+            {
+                if (psk != null)
+                {
+                    Arrays.fill(psk, (byte) 0);
+                }
             }
         }
         else
         {
             LOGGER.warning("Ejecuta desde una terminal con identidad TLS, confianza del backend y llave híbrida.");
         }
-
         if (!success)
         {
             System.exit(1);
         }
     }
 
-    boolean run(SSLContext identity) throws IOException
+    boolean run(SSLContext identity)
     {
         boolean success = false;
-        InetSocketAddress address = new InetSocketAddress(InetAddress.getByName("localhost"), PROXY_PORT);
-
-        if (address.getAddress().isLoopbackAddress())
+        ConnectionScope connection = null;
+        InetSocketAddress address = new InetSocketAddress("localhost", PROXY_PORT);
+        if (!address.isUnresolved() && address.getAddress().isLoopbackAddress())
         {
             try (SSLServerSocket listener = (SSLServerSocket) identity.getServerSocketFactory().createServerSocket())
             {
                 connector.listen(listener, address);
                 System.out.println("PROXY LISTO: localhost:5506 (solo PING de laboratorio).");
-
-                try (SSLSocket client = (SSLSocket) listener.accept())
+                connection = new ConnectionScope((SSLSocket) listener.accept());
+                ConnectionState state = handler.handle(connection);
+                success = state == ConnectionState.COMPLETED;
+                if (!success)
                 {
-                    ConnectionState state = handler.handle(client);
-                    success = state == ConnectionState.COMPLETED;
-                    if (!success)
-                    {
-                        System.err.println("Resultado del proxy: " + state);
-                    }
+                    System.err.println("Resultado del proxy: " + state);
+                }
+            }
+            catch (IOException exception)
+            {
+                success = false;
+                LOGGER.warning("Falló la comunicación de la prueba. Tipo: " + exception.getClass().getSimpleName());
+            }
+            finally
+            {
+                if (connection != null)
+                {
+                    connection.close();
                 }
             }
         }
@@ -127,7 +116,6 @@ public final class ProxyPingSmokeTest
         {
             LOGGER.severe("El proxy de laboratorio requiere una dirección loopback.");
         }
-
         if (success)
         {
             System.out.println("PASS PROXY: petición autenticada mediante HMAC y respuesta reenviada.");
@@ -135,5 +123,4 @@ public final class ProxyPingSmokeTest
 
         return success;
     }
-
 }

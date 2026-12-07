@@ -1,15 +1,13 @@
 package mx.uv.securevault.server.communication;
 
 import java.io.IOException;
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
-import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
-import mx.uv.securevault.contracts.communication.ConnectionHandler;
+import mx.uv.securevault.contracts.communication.ConnectionScope;
 import mx.uv.securevault.contracts.communication.ConnectionState;
+import mx.uv.securevault.contracts.communication.IConnectionHandler;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
 import mx.uv.securevault.contracts.protocol.PingProtocol;
@@ -19,7 +17,7 @@ import mx.uv.securevault.security.authentication.ReplayWindow;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
-public final class ServerRequestHandler implements ConnectionHandler
+public final class ServerRequestHandler implements IConnectionHandler
 {
     private static final Logger LOGGER = Logger.getLogger(ServerRequestHandler.class.getName());
     private final TlsSocketConnector connector = new TlsSocketConnector();
@@ -35,37 +33,36 @@ public final class ServerRequestHandler implements ConnectionHandler
     }
 
     @Override
-    public ConnectionState handle(SSLSocket socket)
+    public ConnectionState handle(ConnectionScope connection)
     {
-        ConnectionState state = ConnectionState.COMMUNICATION_FAILED;
+        SSLSocket socket = connection.getClientSocket();
+        ConnectionState state = ConnectionState.NO_RESPONSE;
+        byte[] packet = null;
+        byte[] request = null;
         try
         {
             connector.configureAcceptedSocket(socket);
-            Optional<byte[]> packet = channel.receive(socket);
-            if (packet.isPresent())
+            Optional<byte[]> received = channel.receive(socket);
+            if (received.isPresent())
             {
-                state = authenticateAndRespond(socket, packet.get());
+                packet = received.get();
+                Optional<byte[]> authenticated = authenticator.open(packet, key, replayWindow);
+                state = ConnectionState.REJECTED;
+                if (authenticated.isPresent())
+                {
+                    request = authenticated.get();
+                    state = respond(socket, request);
+                }
+                else
+                {
+                    LOGGER.warning("Solicitud M2M rechazada: autenticación o vigencia inválida, repetición o ventana saturada.");
+                }
             }
-            else
-            {
-                state = ConnectionState.NO_RESPONSE;
-            }
-        }
-        catch (SocketTimeoutException exception)
-        {
-            LOGGER.warning("Se agotó el tiempo de espera del servidor.");
-        }
-        catch (SSLException exception)
-        {
-            LOGGER.warning("El servidor rechazó o perdió la conexión TLS.");
-        }
-        catch (SocketException exception)
-        {
-            LOGGER.warning("Falló el socket del servidor.");
         }
         catch (IOException exception)
         {
-            LOGGER.severe("Falló la entrada o salida del servidor. Tipo: " + exception.getClass().getSimpleName());
+            LOGGER.warning("Falló la comunicación del servidor. Tipo: " + exception.getClass().getSimpleName());
+            state = ConnectionState.COMMUNICATION_FAILED;
         }
         catch (CommunicationException exception)
         {
@@ -75,29 +72,16 @@ public final class ServerRequestHandler implements ConnectionHandler
         {
             state = ConnectionState.SECURITY_FAILED;
         }
-
-        return state;
-    }
-
-    private ConnectionState authenticateAndRespond(SSLSocket socket, byte[] packet)
-        throws IOException, CommunicationException, CryptographyException
-    {
-        ConnectionState state = ConnectionState.REJECTED;
-        try
-        {
-            Optional<byte[]> request = authenticator.open(packet, key, replayWindow);
-            if (request.isPresent())
-            {
-                state = respond(socket, request.get());
-            }
-            else
-            {
-                LOGGER.warning("Solicitud M2M rechazada: autenticación o vigencia inválida, mensaje repetido o ventana saturada.");
-            }
-        }
         finally
         {
-            Arrays.fill(packet, (byte) 0);
+            if (packet != null)
+            {
+                Arrays.fill(packet, (byte) 0);
+            }
+            if (request != null)
+            {
+                Arrays.fill(request, (byte) 0);
+            }
         }
 
         return state;
@@ -107,25 +91,18 @@ public final class ServerRequestHandler implements ConnectionHandler
         throws IOException, CommunicationException
     {
         ConnectionState state = ConnectionState.REJECTED;
-        try
+        if (protocol.isRequest(request))
         {
-            if (protocol.isRequest(request))
+            state = ConnectionState.COMMUNICATION_FAILED;
+            Optional<byte[]> response = protocol.createResponse();
+            if (response.isPresent() && channel.send(socket, response.get()))
             {
-                state = ConnectionState.COMMUNICATION_FAILED;
-                Optional<byte[]> response = protocol.createResponse();
-                if (response.isPresent() && channel.send(socket, response.get()))
-                {
-                    state = ConnectionState.COMPLETED;
-                }
-            }
-            else
-            {
-                LOGGER.warning("El servidor rechazó una operación no habilitada.");
+                state = ConnectionState.COMPLETED;
             }
         }
-        finally
+        else
         {
-            Arrays.fill(request, (byte) 0);
+            LOGGER.warning("El servidor rechazó una operación no habilitada.");
         }
 
         return state;

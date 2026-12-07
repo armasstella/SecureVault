@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 
 public final class ConnectionRateLimiter
 {
-    private static final long WINDOW_NANOS = TimeUnit.MINUTES.toNanos(1);
+    private static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(1);
     private static final int MAX_TRACKED_ADDRESSES = 4096;
 
     private final Map<InetAddress, Window> windows = new HashMap<>();

@@ -2,10 +2,11 @@ package mx.uv.securevault.contracts.communication;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.SocketException;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -18,34 +19,42 @@ import javax.net.ssl.SSLSocket;
 
 public final class TlsConnectionListener
 {
-    private static final int MAX_CONNECTIONS = 4;
     private static final int BACKLOG = 16;
     private static final int CONNECTION_DEADLINE_SECONDS = 20;
+    private static final int SHUTDOWN_TIMEOUT_SECONDS = 5;
     private static final long NOTICE_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
     private static final Logger LOGGER = Logger.getLogger(TlsConnectionListener.class.getName());
 
-    private final ThreadPoolExecutor workers = new ThreadPoolExecutor(MAX_CONNECTIONS, MAX_CONNECTIONS,
-        0L, TimeUnit.SECONDS, new SynchronousQueue<Runnable>());
-    private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
-    private final Set<SSLSocket> activeSockets = Collections.newSetFromMap(new ConcurrentHashMap<SSLSocket, Boolean>());
-    private final ConnectionHandler handler;
+    private final ThreadPoolExecutor workers;
+    private final ScheduledThreadPoolExecutor deadlines;
+    private final Set<ConnectionScope> activeConnections = Collections.newSetFromMap(
+        new ConcurrentHashMap<ConnectionScope, Boolean>());
+    private final IConnectionHandler handler;
     private final ConnectionRateLimiter limiter;
     private long lastNotice;
     private boolean noticeRecorded;
 
-    public TlsConnectionListener(ConnectionHandler handler, ConnectionRateLimiter limiter)
+    public TlsConnectionListener(IConnectionHandler handler, ConnectionRateLimiter limiter, int maxConnections)
     {
         this.handler = handler;
         this.limiter = limiter;
+        workers = new ThreadPoolExecutor(maxConnections, maxConnections, 0L, TimeUnit.SECONDS,
+            new SynchronousQueue<Runnable>());
+        deadlines = new ScheduledThreadPoolExecutor(maxConnections);
         deadlines.setRemoveOnCancelPolicy(true);
     }
 
     public boolean serve(SSLServerSocket listener, InetSocketAddress address)
     {
         boolean success = false;
+        CountDownLatch stopped = new CountDownLatch(1);
+        Thread shutdownHook = new Thread(() -> requestShutdown(listener, stopped));
+        boolean hookRegistered = false;
         try
         {
             listener.bind(address, BACKLOG);
+            Runtime.getRuntime().addShutdownHook(shutdownHook);
+            hookRegistered = true;
             LOGGER.info("Servicio TCP/TLS listo en el puerto " + listener.getLocalPort() + ".");
             while (!listener.isClosed())
             {
@@ -54,21 +63,22 @@ public final class TlsConnectionListener
             }
             success = true;
         }
-        catch (SocketException exception)
+        catch (IOException exception)
         {
             success = listener.isClosed();
             if (!success)
             {
-                LOGGER.severe("El socket de escucha dejó de aceptar conexiones.");
+                LOGGER.severe("Falló la escucha TCP/TLS. Tipo: " + exception.getClass().getSimpleName());
             }
-        }
-        catch (IOException exception)
-        {
-            LOGGER.severe("Falló la escucha TCP/TLS. Tipo: " + exception.getClass().getSimpleName());
         }
         finally
         {
-            stopWorkers();
+            success = stopWorkers() && success;
+            stopped.countDown();
+            if (hookRegistered)
+            {
+                removeShutdownHook(shutdownHook);
+            }
         }
 
         return success;
@@ -76,34 +86,35 @@ public final class TlsConnectionListener
 
     private void dispatch(SSLSocket socket)
     {
+        ConnectionScope connection = new ConnectionScope(socket);
         if (limiter.allow(socket.getInetAddress()))
         {
-            activeSockets.add(socket);
+            activeConnections.add(connection);
             try
             {
-                workers.execute(() -> handle(socket));
+                workers.execute(() -> handle(connection));
             }
             catch (RejectedExecutionException exception)
             {
-                activeSockets.remove(socket);
-                closeSocket(socket);
+                activeConnections.remove(connection);
+                connection.close();
                 reportRejection("Conexión rechazada: capacidad simultánea agotada.");
             }
         }
         else
         {
-            closeSocket(socket);
+            connection.close();
             reportRejection("Conexión rechazada: límite por dirección IP o capacidad del registro agotada.");
         }
     }
 
-    private void handle(SSLSocket socket)
+    private void handle(ConnectionScope connection)
     {
         ScheduledFuture<?> deadline = null;
-        try (SSLSocket connection = socket)
+        try (ConnectionScope exchange = connection)
         {
-            deadline = deadlines.schedule(() -> expire(connection), CONNECTION_DEADLINE_SECONDS, TimeUnit.SECONDS);
-            ConnectionState state = handler.handle(connection);
+            deadline = deadlines.schedule(() -> expire(exchange), CONNECTION_DEADLINE_SECONDS, TimeUnit.SECONDS);
+            ConnectionState state = handler.handle(exchange);
             if (state == ConnectionState.COMPLETED)
             {
                 LOGGER.info("Intercambio de comunicación completado.");
@@ -113,36 +124,20 @@ public final class TlsConnectionListener
         {
             LOGGER.warning("No fue posible programar el plazo de la conexión.");
         }
-        catch (IOException exception)
-        {
-            LOGGER.warning("No fue posible cerrar normalmente la conexión TLS.");
-        }
         finally
         {
             if (deadline != null)
             {
                 deadline.cancel(false);
             }
-            activeSockets.remove(socket);
+            activeConnections.remove(connection);
         }
     }
 
-    private void expire(SSLSocket socket)
+    private void expire(ConnectionScope connection)
     {
         LOGGER.warning("Conexión cerrada por exceder el plazo máximo de atención.");
-        closeSocket(socket);
-    }
-
-    private void closeSocket(SSLSocket socket)
-    {
-        try
-        {
-            socket.close();
-        }
-        catch (IOException exception)
-        {
-            LOGGER.warning("No fue posible cerrar el socket rechazado o vencido.");
-        }
+        connection.close();
     }
 
     private void reportRejection(String message)
@@ -156,30 +151,77 @@ public final class TlsConnectionListener
         }
     }
 
-    private void stopWorkers()
+    private boolean stopWorkers()
     {
+        boolean stopped = false;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SHUTDOWN_TIMEOUT_SECONDS);
         workers.shutdownNow();
-        for (SSLSocket socket : activeSockets)
+        for (ConnectionScope connection : activeConnections)
         {
-            closeSocket(socket);
+            deadlines.execute(connection::close);
         }
-        boolean interrupted = false;
-        while (!workers.isTerminated())
+        try
         {
-            try
+            boolean workersStopped = awaitTermination(workers, deadline);
+            deadlines.shutdownNow();
+            boolean deadlinesStopped = awaitTermination(deadlines, deadline);
+            stopped = workersStopped && deadlinesStopped;
+            if (!stopped)
             {
-                workers.awaitTermination(1, TimeUnit.SECONDS);
-            }
-            catch (InterruptedException exception)
-            {
-                interrupted = true;
-                LOGGER.warning("Se interrumpió la espera de cierre de los trabajadores.");
+                LOGGER.severe("Los ejecutores no terminaron dentro del plazo de cierre.");
             }
         }
-        deadlines.shutdownNow();
-        if (interrupted)
+        catch (InterruptedException exception)
         {
             Thread.currentThread().interrupt();
+            LOGGER.warning("Se interrumpió la espera de cierre de los trabajadores.");
+        }
+        finally
+        {
+            deadlines.shutdownNow();
+        }
+
+        return stopped;
+    }
+
+    private boolean awaitTermination(ExecutorService executor, long deadline) throws InterruptedException
+    {
+        long remaining = Math.max(0L, deadline - System.nanoTime());
+        boolean terminated = executor.awaitTermination(remaining, TimeUnit.NANOSECONDS);
+
+        return terminated;
+    }
+
+    private void requestShutdown(SSLServerSocket listener, CountDownLatch stopped)
+    {
+        try
+        {
+            listener.close();
+            boolean finished = stopped.await(SHUTDOWN_TIMEOUT_SECONDS + 1, TimeUnit.SECONDS);
+            if (!finished)
+            {
+                LOGGER.warning("El servicio no confirmó su cierre dentro del plazo previsto.");
+            }
+        }
+        catch (IOException exception)
+        {
+            LOGGER.warning("No fue posible cerrar el socket de escucha.");
+        }
+        catch (InterruptedException exception)
+        {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void removeShutdownHook(Thread shutdownHook)
+    {
+        try
+        {
+            Runtime.getRuntime().removeShutdownHook(shutdownHook);
+        }
+        catch (IllegalStateException exception)
+        {
+            LOGGER.fine("La máquina virtual ya está cerrándose.");
         }
     }
 }

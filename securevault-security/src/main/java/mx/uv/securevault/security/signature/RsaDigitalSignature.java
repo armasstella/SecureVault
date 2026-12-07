@@ -1,17 +1,14 @@
 package mx.uv.securevault.security.signature;
 
 import java.math.BigInteger;
-import java.security.InvalidKeyException;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.ProviderException;
 import java.security.PublicKey;
 import java.security.Signature;
-import java.security.SignatureException;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Optional;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 
@@ -59,14 +56,18 @@ public final class RsaDigitalSignature
 
     private boolean isValidPrivateKey(PrivateKey privateKey)
     {
-        return privateKey instanceof RSAPrivateKey
+        boolean valid = privateKey instanceof RSAPrivateKey
             && ((RSAPrivateKey) privateKey).getModulus().bitLength() == RSA_KEY_BITS;
+
+        return valid;
     }
 
     private boolean isValidPublicKey(PublicKey publicKey)
     {
-        return publicKey instanceof RSAPublicKey
+        boolean valid = publicKey instanceof RSAPublicKey
             && ((RSAPublicKey) publicKey).getModulus().bitLength() == RSA_KEY_BITS;
+
+        return valid;
     }
 
     private boolean isValidSignature(byte[] signature, PublicKey publicKey)
@@ -94,27 +95,14 @@ public final class RsaDigitalSignature
             signer.update(data);
             signedData = signer.sign();
         }
-        catch (NoSuchAlgorithmException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.log(Level.SEVERE, "El algoritmo SHA256withRSA no está disponible para firmar.", exception);
-            throw new CryptographyException(SIGN_ERROR, exception);
-        }
-        catch (InvalidKeyException exception)
-        {
-            LOGGER.log(Level.SEVERE, "SHA256withRSA rechazó la llave privada de firma. Tipo: {0}",
-                exception.getClass().getSimpleName());
-            throw new CryptographyException(SIGN_ERROR, exception);
-        }
-        catch (SignatureException exception)
-        {
-            LOGGER.log(Level.SEVERE, "Falló la generación de la firma SHA256withRSA. Tipo: {0}",
-                exception.getClass().getSimpleName());
+            LOGGER.severe(SIGN_ERROR);
             throw new CryptographyException(SIGN_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.log(Level.SEVERE, "El proveedor criptográfico falló al generar la firma digital. Tipo: {0}",
-                exception.getClass().getSimpleName());
+            LOGGER.severe(SIGN_ERROR);
             throw new CryptographyException(SIGN_ERROR, exception);
         }
 
@@ -133,27 +121,14 @@ public final class RsaDigitalSignature
             verifier.update(data);
             valid = verifier.verify(signature);
         }
-        catch (NoSuchAlgorithmException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.log(Level.SEVERE, "El algoritmo SHA256withRSA no está disponible para verificar.", exception);
-            throw new CryptographyException(VERIFY_ERROR, exception);
-        }
-        catch (InvalidKeyException exception)
-        {
-            LOGGER.log(Level.SEVERE, "SHA256withRSA rechazó la llave pública de verificación. Tipo: {0}",
-                exception.getClass().getSimpleName());
-            throw new CryptographyException(VERIFY_ERROR, exception);
-        }
-        catch (SignatureException exception)
-        {
-            LOGGER.log(Level.SEVERE, "No se pudo completar la verificación SHA256withRSA. Tipo: {0}",
-                exception.getClass().getSimpleName());
+            LOGGER.severe(VERIFY_ERROR);
             throw new CryptographyException(VERIFY_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.log(Level.SEVERE, "El proveedor criptográfico falló al verificar la firma digital. Tipo: {0}",
-                exception.getClass().getSimpleName());
+            LOGGER.severe(VERIFY_ERROR);
             throw new CryptographyException(VERIFY_ERROR, exception);
         }
 

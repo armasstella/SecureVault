@@ -4,13 +4,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
 import java.util.Arrays;
 import java.util.Optional;
-import java.util.logging.Level;
 import java.util.logging.Logger;
-import javax.net.ssl.SSLException;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
 import mx.uv.securevault.contracts.protocol.ProtocolLimits;
 
@@ -46,26 +42,12 @@ public final class FrameCodec
             {
                 LOGGER.warning("Trama no recibida: conexión cerrada o mensaje incompleto.");
             }
-            catch (SocketTimeoutException exception)
-            {
-                LOGGER.warning("Se agotó el tiempo de espera al recibir la trama.");
-                throw new CommunicationException(READ_ERROR, exception);
-            }
-            catch (SSLException exception)
-            {
-                LOGGER.log(Level.SEVERE, "Falló la lectura TLS. Tipo: {0}", exception.getClass().getSimpleName());
-                throw new CommunicationException(READ_ERROR, exception);
-            }
-            catch (SocketException exception)
-            {
-                LOGGER.log(Level.WARNING, "Falló el socket durante la lectura. Tipo: {0}", exception.getClass().getSimpleName());
-                throw new CommunicationException(READ_ERROR, exception);
-            }
             catch (IOException exception)
             {
-                LOGGER.log(Level.SEVERE, "Falló la lectura de la trama. Tipo: {0}", exception.getClass().getSimpleName());
+                LOGGER.warning(READ_ERROR + " Tipo: " + exception.getClass().getSimpleName());
                 throw new CommunicationException(READ_ERROR, exception);
             }
+
             finally
             {
                 if (frame != null && !result.isPresent())
@@ -91,26 +73,12 @@ public final class FrameCodec
                 output.flush();
                 result = true;
             }
-            catch (SocketTimeoutException exception)
-            {
-                LOGGER.warning("Se agotó el tiempo de espera al enviar la trama.");
-                throw new CommunicationException(WRITE_ERROR, exception);
-            }
-            catch (SSLException exception)
-            {
-                LOGGER.log(Level.SEVERE, "Falló la escritura TLS. Tipo: {0}", exception.getClass().getSimpleName());
-                throw new CommunicationException(WRITE_ERROR, exception);
-            }
-            catch (SocketException exception)
-            {
-                LOGGER.log(Level.WARNING, "Falló el socket durante la escritura. Tipo: {0}", exception.getClass().getSimpleName());
-                throw new CommunicationException(WRITE_ERROR, exception);
-            }
             catch (IOException exception)
             {
-                LOGGER.log(Level.SEVERE, "Falló la escritura de la trama. Tipo: {0}", exception.getClass().getSimpleName());
+                LOGGER.warning(WRITE_ERROR + " Tipo: " + exception.getClass().getSimpleName());
                 throw new CommunicationException(WRITE_ERROR, exception);
             }
+
         }
 
         return result;

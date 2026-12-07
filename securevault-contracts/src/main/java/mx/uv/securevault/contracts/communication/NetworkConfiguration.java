@@ -42,4 +42,33 @@ public final class NetworkConfiguration
 
         return result;
     }
+
+    public Optional<Integer> readLimit(String property, int defaultValue, int maximum)
+    {
+        Optional<Integer> result = Optional.empty();
+        String failureMessage = "Límite de conexión inválido; no se iniciará el servicio.";
+        try
+        {
+            String configured = System.getProperty(property, Integer.toString(defaultValue));
+            int value = Integer.parseInt(configured);
+            if (value > 0 && value <= maximum)
+            {
+                result = Optional.of(value);
+            }
+        }
+        catch (NumberFormatException exception)
+        {
+            failureMessage = "El límite configurado no es un número válido.";
+        }
+        catch (SecurityException exception)
+        {
+            failureMessage = "No fue posible consultar el límite configurado.";
+        }
+        if (!result.isPresent())
+        {
+            LOGGER.severe(failureMessage);
+        }
+
+        return result;
+    }
 }

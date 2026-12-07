@@ -2,9 +2,6 @@ package mx.uv.securevault.client.communication;
 
 import java.io.Console;
 import java.io.IOException;
-import java.net.ConnectException;
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.security.PublicKey;
@@ -12,7 +9,6 @@ import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
@@ -52,30 +48,6 @@ public final class ClientPingSmokeTest
             {
                 System.err.println("No fue posible completar la prueba de comunicación segura.");
             }
-            catch (CommunicationException exception)
-            {
-                System.err.println("No fue posible completar la prueba de comunicación segura.");
-            }
-            catch (ConnectException exception)
-            {
-                LOGGER.warning("No fue posible conectar con el proxy de prueba.");
-            }
-            catch (SocketTimeoutException exception)
-            {
-                LOGGER.warning("Se agotó el tiempo de espera del cliente de prueba.");
-            }
-            catch (SSLException exception)
-            {
-                LOGGER.warning("El cliente de prueba rechazó o perdió la conexión TLS.");
-            }
-            catch (SocketException exception)
-            {
-                LOGGER.warning("Falló el socket del cliente de prueba.");
-            }
-            catch (IOException exception)
-            {
-                LOGGER.severe("Falló la entrada o salida del cliente de prueba. Tipo: " + exception.getClass().getSimpleName());
-            }
             catch (InvalidPathException exception)
             {
                 LOGGER.severe("Una ruta de almacén del cliente no es válida.");
@@ -93,28 +65,50 @@ public final class ClientPingSmokeTest
     }
 
     boolean run(SSLContext context, PublicKey publicKey)
-        throws IOException, CommunicationException, CryptographyException
     {
         boolean success = false;
-        Optional<byte[]> request = protocol.createRequest();
+        byte[] request = null;
+        byte[] packet = null;
+        byte[] response = null;
 
-        if (request.isPresent())
+        try (SSLSocket proxy = (SSLSocket) context.getSocketFactory().createSocket())
         {
-            Optional<byte[]> packet = encryptRequest(request.get(), publicKey);
-            if (packet.isPresent())
+            Optional<byte[]> created = protocol.createRequest();
+            if (created.isPresent())
             {
-                try (SSLSocket proxy = (SSLSocket) context.getSocketFactory().createSocket())
+                request = created.get();
+                Optional<byte[]> encrypted = hybridCipher.encrypt(request, publicKey, protocol.requestAssociatedData());
+                if (encrypted.isPresent())
                 {
+                    packet = encrypted.get();
                     connector.connect(proxy, "localhost", PROXY_PORT);
-                    Optional<byte[]> response = channel.exchange(proxy, packet.get());
-                    if (response.isPresent())
+                    Optional<byte[]> received = channel.exchange(proxy, packet);
+                    if (received.isPresent())
                     {
-                        byte[] data = response.get();
-                        success = protocol.isResponse(data);
-                        Arrays.fill(data, (byte) 0);
+                        response = received.get();
+                        success = protocol.isResponse(response);
                     }
                 }
             }
+        }
+        catch (IOException exception)
+        {
+            LOGGER.warning("Falló la comunicación del cliente de prueba. Tipo: " + exception.getClass().getSimpleName());
+            success = false;
+        }
+        catch (CommunicationException exception)
+        {
+            success = false;
+        }
+        catch (CryptographyException exception)
+        {
+            success = false;
+        }
+        finally
+        {
+            clear(request);
+            clear(packet);
+            clear(response);
         }
 
         if (success)
@@ -129,19 +123,11 @@ public final class ClientPingSmokeTest
         return success;
     }
 
-    private Optional<byte[]> encryptRequest(byte[] request, PublicKey publicKey) throws CryptographyException
+    private void clear(byte[] data)
     {
-        Optional<byte[]> packet;
-
-        try
+        if (data != null)
         {
-            packet = hybridCipher.encrypt(request, publicKey, protocol.requestAssociatedData());
+            Arrays.fill(data, (byte) 0);
         }
-        finally
-        {
-            Arrays.fill(request, (byte) 0);
-        }
-
-        return packet;
     }
 }

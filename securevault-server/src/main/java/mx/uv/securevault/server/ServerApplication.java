@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
-import mx.uv.securevault.contracts.communication.ConnectionHandler;
 import mx.uv.securevault.contracts.communication.ConnectionRateLimiter;
 import mx.uv.securevault.contracts.communication.NetworkConfiguration;
 import mx.uv.securevault.contracts.communication.TlsConnectionListener;
@@ -23,7 +22,12 @@ import mx.uv.securevault.server.communication.ServerRequestHandler;
 public final class ServerApplication
 {
     private static final int ARGUMENT_COUNT = 3;
-    private static final int CONNECTIONS_PER_MINUTE = 120;
+    private static final int CONNECTIONS_PER_SECOND = 32;
+    private static final int DEFAULT_WORKERS = 8;
+    private static final int MAX_WORKERS = 16;
+    private static final int MAX_RATE = 1000;
+    private static final String WORKERS_PROPERTY = "securevault.maxConnections";
+    private static final String RATE_PROPERTY = "securevault.connectionsPerSecond";
     private static final Logger LOGGER = Logger.getLogger(ServerApplication.class.getName());
 
     public static void main(String[] args)
@@ -50,7 +54,9 @@ public final class ServerApplication
         boolean success = false;
         NetworkConfiguration configuration = new NetworkConfiguration();
         Optional<InetSocketAddress> address = configuration.parseAddress(args[1], args[2]);
-        if (address.isPresent())
+        Optional<Integer> workers = configuration.readLimit(WORKERS_PROPERTY, DEFAULT_WORKERS, MAX_WORKERS);
+        Optional<Integer> rate = configuration.readLimit(RATE_PROPERTY, CONNECTIONS_PER_SECOND, MAX_RATE);
+        if (address.isPresent() && workers.isPresent() && rate.isPresent())
         {
             Optional<byte[]> configured = new PskConfiguration().load();
             if (configured.isPresent())
@@ -60,8 +66,10 @@ public final class ServerApplication
                 {
                     ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
                     SSLContext identity = reader.readServerContext(Paths.get(args[0]));
-                    ConnectionHandler handler = new ServerRequestHandler(psk);
-                    success = serve(identity, address.get(), handler);
+                    ServerRequestHandler handler = new ServerRequestHandler(psk);
+                    ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                    TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                    success = listen(identity, address.get(), service);
                 }
                 catch (CryptographyException exception)
                 {
@@ -81,15 +89,13 @@ public final class ServerApplication
         return success;
     }
 
-    private boolean serve(SSLContext identity, InetSocketAddress address, ConnectionHandler handler)
+    private boolean listen(SSLContext identity, InetSocketAddress address, TlsConnectionListener service)
     {
         boolean success = false;
         try (SSLServerSocket listener = (SSLServerSocket) identity.getServerSocketFactory().createServerSocket())
         {
             TlsContextFactory factory = new TlsContextFactory();
             factory.configureServerSocket(listener);
-            ConnectionRateLimiter limiter = new ConnectionRateLimiter(CONNECTIONS_PER_MINUTE);
-            TlsConnectionListener service = new TlsConnectionListener(handler, limiter);
             success = service.serve(listener, address);
         }
         catch (IOException exception)

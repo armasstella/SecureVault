@@ -2,6 +2,7 @@ package mx.uv.securevault.security.authentication;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -18,6 +19,8 @@ public final class M2mAuthenticator
     private static final int MAC_BYTES = 32;
     private static final int KEY_BYTES = 32;
     private static final int HEADER_BYTES = PREFIX.length + Long.BYTES + NONCE_BYTES;
+    private static final String SEAL_ERROR = "No fue posible autenticar el mensaje M2M.";
+    private static final String OPEN_ERROR = "No fue posible verificar el mensaje M2M.";
     private static final Logger LOGGER = Logger.getLogger(M2mAuthenticator.class.getName());
     private final HmacSha256 hmac = new HmacSha256();
     private final int maxMessageBytes;
@@ -32,10 +35,11 @@ public final class M2mAuthenticator
         Optional<byte[]> result = Optional.empty();
         if (message != null && message.length > 0 && message.length <= maxMessageBytes && isValidKey(key))
         {
-            byte[] body = createBody(message);
+            byte[] body = null;
             byte[] mac = null;
             try
             {
+                body = createBody(message);
                 Optional<byte[]> generated = hmac.generate(body, key);
                 if (generated.isPresent())
                 {
@@ -46,9 +50,22 @@ public final class M2mAuthenticator
                     result = Optional.of(packet.array());
                 }
             }
+            catch (GeneralSecurityException exception)
+            {
+                LOGGER.severe(SEAL_ERROR);
+                throw new CryptographyException(SEAL_ERROR, exception);
+            }
+            catch (ProviderException exception)
+            {
+                LOGGER.severe(SEAL_ERROR);
+                throw new CryptographyException(SEAL_ERROR, exception);
+            }
             finally
             {
-                Arrays.fill(body, (byte) 0);
+                if (body != null)
+                {
+                    Arrays.fill(body, (byte) 0);
+                }
                 if (mac != null)
                 {
                     Arrays.fill(mac, (byte) 0);
@@ -76,6 +93,16 @@ public final class M2mAuthenticator
                     result = Optional.of(message);
                 }
             }
+            catch (GeneralSecurityException exception)
+            {
+                LOGGER.severe(OPEN_ERROR);
+                throw new CryptographyException(OPEN_ERROR, exception);
+            }
+            catch (ProviderException exception)
+            {
+                LOGGER.severe(OPEN_ERROR);
+                throw new CryptographyException(OPEN_ERROR, exception);
+            }
             finally
             {
                 Arrays.fill(body, (byte) 0);
@@ -86,30 +113,17 @@ public final class M2mAuthenticator
         return result;
     }
 
-    private byte[] createBody(byte[] message) throws CryptographyException
+    private byte[] createBody(byte[] message)
     {
         byte[] nonce = new byte[NONCE_BYTES];
-        byte[] body;
-        try
-        {
-            SecureRandom random = new SecureRandom();
-            random.nextBytes(nonce);
-            ByteBuffer buffer = ByteBuffer.allocate(HEADER_BYTES + message.length);
-            buffer.put(PREFIX);
-            buffer.putLong(System.currentTimeMillis());
-            buffer.put(nonce);
-            buffer.put(message);
-            body = buffer.array();
-        }
-        catch (ProviderException exception)
-        {
-            LOGGER.severe("No fue posible generar el nonce de autenticación M2M.");
-            throw new CryptographyException("No fue posible autenticar el mensaje M2M.", exception);
-        }
-        finally
-        {
-            Arrays.fill(nonce, (byte) 0);
-        }
+        SecureRandom random = new SecureRandom();
+        random.nextBytes(nonce);
+        ByteBuffer buffer = ByteBuffer.allocate(HEADER_BYTES + message.length);
+        buffer.put(PREFIX);
+        buffer.putLong(System.currentTimeMillis());
+        buffer.put(nonce);
+        buffer.put(message);
+        byte[] body = buffer.array();
 
         return body;
     }

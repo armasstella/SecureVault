@@ -1,19 +1,17 @@
 package mx.uv.securevault.proxy.communication;
 
 import java.io.IOException;
-import java.net.ConnectException;
 import java.net.InetSocketAddress;
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
+import java.net.Socket;
 import java.security.PrivateKey;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
-import mx.uv.securevault.contracts.communication.ConnectionHandler;
+import mx.uv.securevault.contracts.communication.ConnectionScope;
 import mx.uv.securevault.contracts.communication.ConnectionState;
+import mx.uv.securevault.contracts.communication.IConnectionHandler;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
 import mx.uv.securevault.contracts.protocol.PingProtocol;
@@ -23,7 +21,7 @@ import mx.uv.securevault.security.encryption.HybridCipher;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
 
-public final class ProxyRequestHandler implements ConnectionHandler
+public final class ProxyRequestHandler implements IConnectionHandler
 {
     private static final int SERVER_PORT = 5505;
     private static final String SERVER_HOST = "localhost";
@@ -53,41 +51,53 @@ public final class ProxyRequestHandler implements ConnectionHandler
     }
 
     @Override
-    public ConnectionState handle(SSLSocket client)
+    public ConnectionState handle(ConnectionScope connection)
     {
-        ConnectionState state = ConnectionState.COMMUNICATION_FAILED;
+        SSLSocket client = connection.getClientSocket();
+        ConnectionState state = ConnectionState.NO_RESPONSE;
+        byte[] packet = null;
+        byte[] request = null;
+        byte[] envelope = null;
+        byte[] response = null;
+
         try
         {
             connector.configureAcceptedSocket(client);
-            Optional<byte[]> packet = channel.receive(client);
-            if (packet.isPresent())
+            Optional<byte[]> received = channel.receive(client);
+            if (received.isPresent())
             {
-                state = decryptAndRelay(client, packet.get());
+                packet = received.get();
+                state = ConnectionState.REJECTED;
+                Optional<byte[]> decrypted = hybridCipher.decrypt(packet, privateKey, protocol.requestAssociatedData());
+                if (decrypted.isPresent())
+                {
+                    request = decrypted.get();
+                }
             }
-            else
+            if (request != null && isAllowedRequest(request))
+            {
+                state = ConnectionState.SECURITY_FAILED;
+                Optional<byte[]> sealed = authenticator.seal(request, key);
+                if (sealed.isPresent())
+                {
+                    envelope = sealed.get();
+                }
+            }
+            if (envelope != null)
             {
                 state = ConnectionState.NO_RESPONSE;
+                Optional<byte[]> reply = forward(connection, envelope);
+                if (reply.isPresent())
+                {
+                    response = reply.get();
+                    state = forwardResponse(client, response);
+                }
             }
-        }
-        catch (ConnectException exception)
-        {
-            LOGGER.warning("No fue posible conectar con el servidor central.");
-        }
-        catch (SocketTimeoutException exception)
-        {
-            LOGGER.warning("Se agotó el tiempo de espera del proxy.");
-        }
-        catch (SSLException exception)
-        {
-            LOGGER.warning("El proxy rechazó o perdió una conexión TLS.");
-        }
-        catch (SocketException exception)
-        {
-            LOGGER.warning("Falló un socket del proxy.");
         }
         catch (IOException exception)
         {
-            LOGGER.severe("Falló la entrada o salida del proxy. Tipo: " + exception.getClass().getSimpleName());
+            LOGGER.warning("Falló la comunicación del proxy. Tipo: " + exception.getClass().getSimpleName());
+            state = ConnectionState.COMMUNICATION_FAILED;
         }
         catch (CommunicationException exception)
         {
@@ -97,103 +107,81 @@ public final class ProxyRequestHandler implements ConnectionHandler
         {
             state = ConnectionState.SECURITY_FAILED;
         }
-
-        return state;
-    }
-
-    private ConnectionState decryptAndRelay(SSLSocket client, byte[] packet)
-        throws IOException, CommunicationException, CryptographyException
-    {
-        ConnectionState state = ConnectionState.REJECTED;
-        try
-        {
-            Optional<byte[]> plaintext = hybridCipher.decrypt(packet, privateKey, protocol.requestAssociatedData());
-            if (plaintext.isPresent())
-            {
-                state = relay(client, plaintext.get());
-            }
-        }
         finally
         {
-            Arrays.fill(packet, (byte) 0);
+            clear(packet);
+            clear(request);
+            clear(envelope);
+            clear(response);
         }
 
         return state;
     }
 
-    private ConnectionState relay(SSLSocket client, byte[] request)
-        throws IOException, CommunicationException, CryptographyException
+    private boolean isAllowedRequest(byte[] request)
     {
-        ConnectionState state = ConnectionState.REJECTED;
-        try
+        boolean allowed = protocol.isRequest(request);
+        if (!allowed)
         {
-            if (protocol.isRequest(request))
+            LOGGER.warning("El proxy rechazó una operación no habilitada.");
+        }
+
+        return allowed;
+    }
+
+    private Optional<byte[]> forward(ConnectionScope connection, byte[] packet)
+        throws IOException, CommunicationException
+    {
+        Optional<byte[]> response = Optional.empty();
+        Socket transport = new Socket();
+        if (connection.attachBackend(transport))
+        {
+            connector.connectTransport(transport, backendAddress);
+            SSLSocket backend = (SSLSocket) backendContext.getSocketFactory().createSocket(
+                transport, backendAddress.getHostString(), backendAddress.getPort(), true);
+            if (connection.attachBackendTls(backend))
             {
-                state = ConnectionState.SECURITY_FAILED;
-                Optional<byte[]> sealed = authenticator.seal(request, key);
-                if (sealed.isPresent())
-                {
-                    state = forward(client, sealed.get());
-                }
+                connector.handshakeClient(backend);
+                response = channel.exchange(backend, packet);
             }
             else
             {
-                LOGGER.warning("El proxy rechazó una operación no habilitada.");
+                backend.close();
             }
         }
-        finally
+        else
         {
-            Arrays.fill(request, (byte) 0);
+            transport.close();
         }
 
-        return state;
-    }
-
-    private ConnectionState forward(SSLSocket client, byte[] packet)
-        throws IOException, CommunicationException
-    {
-        ConnectionState state = ConnectionState.NO_RESPONSE;
-        try (SSLSocket backend = (SSLSocket) backendContext.getSocketFactory().createSocket())
-        {
-            connector.connect(backend, backendAddress.getHostString(), backendAddress.getPort());
-            Optional<byte[]> response = channel.exchange(backend, packet);
-            if (response.isPresent())
-            {
-                state = forwardResponse(client, response.get());
-            }
-        }
-        finally
-        {
-            Arrays.fill(packet, (byte) 0);
-        }
-
-        return state;
+        return response;
     }
 
     private ConnectionState forwardResponse(SSLSocket client, byte[] response)
         throws IOException, CommunicationException
     {
         ConnectionState state = ConnectionState.REJECTED;
-        try
+        if (protocol.isResponse(response))
         {
-            if (protocol.isResponse(response))
+            state = ConnectionState.COMMUNICATION_FAILED;
+            if (channel.send(client, response))
             {
-                state = ConnectionState.COMMUNICATION_FAILED;
-                if (channel.send(client, response))
-                {
-                    state = ConnectionState.COMPLETED;
-                }
-            }
-            else
-            {
-                LOGGER.warning("El proxy rechazó una respuesta inválida del servidor.");
+                state = ConnectionState.COMPLETED;
             }
         }
-        finally
+        else
         {
-            Arrays.fill(response, (byte) 0);
+            LOGGER.warning("El proxy rechazó una respuesta inválida del servidor.");
         }
 
         return state;
+    }
+
+    private void clear(byte[] data)
+    {
+        if (data != null)
+        {
+            Arrays.fill(data, (byte) 0);
+        }
     }
 }

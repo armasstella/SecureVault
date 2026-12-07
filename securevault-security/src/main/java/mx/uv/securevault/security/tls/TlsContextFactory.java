@@ -1,14 +1,10 @@
 package mx.uv.securevault.security.tls;
 
-import java.security.KeyManagementException;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
 import java.security.ProviderException;
-import java.security.UnrecoverableKeyException;
 import java.security.cert.X509Certificate;
 import java.util.Enumeration;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -38,29 +34,14 @@ public final class TlsContextFactory
             context = SSLContext.getInstance(PROTOCOL);
             context.init(factory.getKeyManagers(), null, null);
         }
-        catch (NoSuchAlgorithmException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.log(Level.SEVERE, "No está disponible un algoritmo necesario para TLS del servidor.", exception);
-            throw new CryptographyException(CONTEXT_ERROR, exception);
-        }
-        catch (UnrecoverableKeyException exception)
-        {
-            LOGGER.severe("No fue posible desbloquear la identidad TLS del servidor.");
-            throw new CryptographyException(CONTEXT_ERROR, exception);
-        }
-        catch (KeyStoreException exception)
-        {
-            LOGGER.severe("El almacén de identidad TLS del servidor no está disponible.");
-            throw new CryptographyException(CONTEXT_ERROR, exception);
-        }
-        catch (KeyManagementException exception)
-        {
-            LOGGER.severe("No fue posible inicializar los administradores de llaves TLS del servidor.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.severe("El proveedor criptográfico falló al crear el contexto TLS del servidor.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
         return context;
@@ -77,24 +58,14 @@ public final class TlsContextFactory
             context = SSLContext.getInstance(PROTOCOL);
             context.init(null, factory.getTrustManagers(), null);
         }
-        catch (NoSuchAlgorithmException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.log(Level.SEVERE, "No está disponible un algoritmo necesario para TLS del cliente.", exception);
-            throw new CryptographyException(CONTEXT_ERROR, exception);
-        }
-        catch (KeyStoreException exception)
-        {
-            LOGGER.severe("El almacén de confianza TLS del cliente no está disponible.");
-            throw new CryptographyException(CONTEXT_ERROR, exception);
-        }
-        catch (KeyManagementException exception)
-        {
-            LOGGER.severe("No fue posible inicializar los administradores de confianza TLS del cliente.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.severe("El proveedor criptográfico falló al crear el contexto TLS del cliente.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
         return context;
@@ -141,9 +112,9 @@ public final class TlsContextFactory
                 throw new CryptographyException(CONTEXT_ERROR);
             }
         }
-        catch (KeyStoreException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.severe("No fue posible validar el almacén de identidad TLS.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
     }
@@ -175,9 +146,9 @@ public final class TlsContextFactory
                 loader.loadCertificate(trustStore, alias);
             }
         }
-        catch (KeyStoreException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.severe("No fue posible validar el almacén de confianza TLS.");
+            LOGGER.severe(CONTEXT_ERROR);
             throw new CryptographyException(CONTEXT_ERROR, exception);
         }
     }

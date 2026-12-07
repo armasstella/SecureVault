@@ -11,20 +11,24 @@ import java.util.Optional;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
-import mx.uv.securevault.contracts.communication.ConnectionHandler;
 import mx.uv.securevault.contracts.communication.ConnectionRateLimiter;
 import mx.uv.securevault.contracts.communication.NetworkConfiguration;
 import mx.uv.securevault.contracts.communication.TlsConnectionListener;
+import mx.uv.securevault.proxy.communication.ProxyRequestHandler;
 import mx.uv.securevault.security.authentication.PskConfiguration;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsContextFactory;
-import mx.uv.securevault.proxy.communication.ProxyRequestHandler;
 
 public final class ProxyApplication
 {
     private static final int ARGUMENT_COUNT = 7;
-    private static final int CONNECTIONS_PER_MINUTE = 20;
+    private static final int CONNECTIONS_PER_SECOND = 8;
+    private static final int DEFAULT_WORKERS = 8;
+    private static final int MAX_WORKERS = 16;
+    private static final int MAX_RATE = 1000;
+    private static final String WORKERS_PROPERTY = "securevault.maxConnections";
+    private static final String RATE_PROPERTY = "securevault.connectionsPerSecond";
     private static final String HYBRID_ALIAS = "proxy-hybrid";
     private static final Logger LOGGER = Logger.getLogger(ProxyApplication.class.getName());
 
@@ -53,7 +57,9 @@ public final class ProxyApplication
         NetworkConfiguration configuration = new NetworkConfiguration();
         Optional<InetSocketAddress> address = configuration.parseAddress(args[3], args[4]);
         Optional<InetSocketAddress> backend = configuration.parseAddress(args[5], args[6]);
-        if (address.isPresent() && backend.isPresent())
+        Optional<Integer> workers = configuration.readLimit(WORKERS_PROPERTY, DEFAULT_WORKERS, MAX_WORKERS);
+        Optional<Integer> rate = configuration.readLimit(RATE_PROPERTY, CONNECTIONS_PER_SECOND, MAX_RATE);
+        if (address.isPresent() && backend.isPresent() && workers.isPresent() && rate.isPresent())
         {
             Optional<byte[]> configured = new PskConfiguration().load();
             if (configured.isPresent())
@@ -65,8 +71,10 @@ public final class ProxyApplication
                     SSLContext identity = reader.readServerContext(Paths.get(args[0]));
                     SSLContext backendContext = reader.readClientContext(Paths.get(args[1]));
                     PrivateKey privateKey = reader.readPrivateKey(Paths.get(args[2]), HYBRID_ALIAS);
-                    ConnectionHandler handler = new ProxyRequestHandler(backendContext, privateKey, psk, backend.get());
-                    success = serve(identity, address.get(), handler);
+                    ProxyRequestHandler handler = new ProxyRequestHandler(backendContext, privateKey, psk, backend.get());
+                    ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                    TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                    success = listen(identity, address.get(), service);
                 }
                 catch (CryptographyException exception)
                 {
@@ -86,15 +94,13 @@ public final class ProxyApplication
         return success;
     }
 
-    private boolean serve(SSLContext identity, InetSocketAddress address, ConnectionHandler handler)
+    private boolean listen(SSLContext identity, InetSocketAddress address, TlsConnectionListener service)
     {
         boolean success = false;
         try (SSLServerSocket listener = (SSLServerSocket) identity.getServerSocketFactory().createServerSocket())
         {
             TlsContextFactory factory = new TlsContextFactory();
             factory.configureServerSocket(listener);
-            ConnectionRateLimiter limiter = new ConnectionRateLimiter(CONNECTIONS_PER_MINUTE);
-            TlsConnectionListener service = new TlsConnectionListener(handler, limiter);
             success = service.serve(listener, address);
         }
         catch (IOException exception)

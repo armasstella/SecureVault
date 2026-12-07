@@ -1,9 +1,9 @@
 package mx.uv.securevault.security.integrity;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Base64;
-import mx.uv.securevault.security.exceptions.CryptographyException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -15,7 +15,7 @@ class HmacSha256Test
     private final HmacSha256 hmac = new HmacSha256();
 
     @Test
-    void generateShouldMatchReference() throws CryptographyException
+    void generateShouldMatchReference() throws GeneralSecurityException
     {
         byte[] key = new byte[131];
         Arrays.fill(key, (byte) 0xaa);
@@ -30,7 +30,7 @@ class HmacSha256Test
     }
 
     @Test
-    void verifyShouldRejectModifiedDataKeyAndMac() throws CryptographyException
+    void verifyShouldRejectModifiedDataKeyAndMac() throws GeneralSecurityException
     {
         byte[] key = new byte[32];
         byte[] wrongKey = new byte[32];
@@ -52,7 +52,7 @@ class HmacSha256Test
     }
 
     @Test
-    void invalidInputsShouldBeRejected() throws CryptographyException
+    void invalidInputsShouldBeRejected() throws GeneralSecurityException
     {
         byte[] data = "Test".getBytes(StandardCharsets.UTF_8);
         byte[] key = new byte[32];

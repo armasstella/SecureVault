@@ -4,19 +4,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.ProviderException;
-import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
-import java.security.cert.CertificateException;
-import java.security.cert.CertificateExpiredException;
-import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 
@@ -42,29 +36,24 @@ public final class KeyStoreLoader
             keyStore = KeyStore.getInstance(STORE_TYPE);
             keyStore.load(input, password);
         }
-        catch (KeyStoreException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.log(Level.SEVERE, "El tipo de almacén PKCS12 no está disponible.", exception);
-            throw new CryptographyException(LOAD_ERROR, exception);
-        }
-        catch (NoSuchAlgorithmException exception)
-        {
-            LOGGER.log(Level.SEVERE, "No está disponible el algoritmo de integridad del almacén.", exception);
-            throw new CryptographyException(LOAD_ERROR, exception);
-        }
-        catch (CertificateException exception)
-        {
-            LOGGER.log(Level.SEVERE, "No fue posible interpretar los certificados del almacén.");
+            LOGGER.severe(LOAD_ERROR);
             throw new CryptographyException(LOAD_ERROR, exception);
         }
         catch (IOException exception)
         {
-            LOGGER.log(Level.SEVERE, "No fue posible leer o autenticar el almacén PKCS12.");
+            LOGGER.severe(LOAD_ERROR);
             throw new CryptographyException(LOAD_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.log(Level.SEVERE, "El proveedor criptográfico falló al cargar el almacén.");
+            LOGGER.severe(LOAD_ERROR);
+            throw new CryptographyException(LOAD_ERROR, exception);
+        }
+        catch (SecurityException exception)
+        {
+            LOGGER.severe(LOAD_ERROR);
             throw new CryptographyException(LOAD_ERROR, exception);
         }
         return keyStore;
@@ -91,24 +80,14 @@ public final class KeyStoreLoader
             }
             privateKey = (PrivateKey) key;
         }
-        catch (UnrecoverableKeyException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.severe("No fue posible desbloquear la llave privada del almacén.");
-            throw new CryptographyException(KEY_ERROR, exception);
-        }
-        catch (NoSuchAlgorithmException exception)
-        {
-            LOGGER.log(Level.SEVERE, "El algoritmo de recuperación de llaves no está disponible.", exception);
-            throw new CryptographyException(KEY_ERROR, exception);
-        }
-        catch (KeyStoreException exception)
-        {
-            LOGGER.severe("El almacén no está disponible para recuperar una llave privada.");
+            LOGGER.severe(KEY_ERROR);
             throw new CryptographyException(KEY_ERROR, exception);
         }
         catch (ProviderException exception)
         {
-            LOGGER.severe("El proveedor criptográfico falló al recuperar una llave privada.");
+            LOGGER.severe(KEY_ERROR);
             throw new CryptographyException(KEY_ERROR, exception);
         }
         return privateKey;
@@ -134,21 +113,12 @@ public final class KeyStoreLoader
             certificate = (X509Certificate) entry;
             certificate.checkValidity();
         }
-        catch (KeyStoreException exception)
+        catch (GeneralSecurityException exception)
         {
-            LOGGER.severe("No fue posible consultar el certificado en el almacén.");
+            LOGGER.severe(CERTIFICATE_ERROR);
             throw new CryptographyException(CERTIFICATE_ERROR, exception);
         }
-        catch (CertificateExpiredException exception)
-        {
-            LOGGER.warning("El certificado configurado está vencido.");
-            throw new CryptographyException(CERTIFICATE_ERROR, exception);
-        }
-        catch (CertificateNotYetValidException exception)
-        {
-            LOGGER.warning("El certificado configurado todavía no es válido.");
-            throw new CryptographyException(CERTIFICATE_ERROR, exception);
-        }
+
         return certificate;
     }
 }

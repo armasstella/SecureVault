@@ -2,6 +2,7 @@ package mx.uv.securevault.security.authentication;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
@@ -20,16 +21,8 @@ public final class M2mSmokeTest
 
     public static void main(String[] args)
     {
-        boolean success = false;
-        try
-        {
-            M2mSmokeTest test = new M2mSmokeTest();
-            success = test.run();
-        }
-        catch (CryptographyException exception)
-        {
-            LOGGER.severe("No fue posible completar la comprobación M2M.");
-        }
+        M2mSmokeTest test = new M2mSmokeTest();
+        boolean success = test.run();
 
         if (success)
         {
@@ -41,7 +34,7 @@ public final class M2mSmokeTest
         }
     }
 
-    private boolean run() throws CryptographyException
+    private boolean run()
     {
         byte[] key = new byte[KEY_BYTES];
         Arrays.fill(key, (byte) 7);
@@ -55,6 +48,14 @@ public final class M2mSmokeTest
                 byte[] packet = sealed.get();
                 success = testInvalidPackets(packet, key) && testReplay(packet, key, message);
             }
+        }
+        catch (CryptographyException exception)
+        {
+            LOGGER.severe("No fue posible completar la comprobación M2M.");
+        }
+        catch (GeneralSecurityException exception)
+        {
+            LOGGER.severe("No fue posible generar el HMAC de la comprobación M2M.");
         }
         finally
         {
@@ -76,7 +77,8 @@ public final class M2mSmokeTest
         return success;
     }
 
-    private boolean testInvalidPackets(byte[] packet, byte[] key) throws CryptographyException
+    private boolean testInvalidPackets(byte[] packet, byte[] key)
+        throws CryptographyException, GeneralSecurityException
     {
         byte[] wrongKey = new byte[KEY_BYTES];
         byte[] altered = packet.clone();
@@ -99,7 +101,8 @@ public final class M2mSmokeTest
         return success;
     }
 
-    private boolean rejectResigned(byte[] packet, byte[] key, ReplayWindow window) throws CryptographyException
+    private boolean rejectResigned(byte[] packet, byte[] key, ReplayWindow window)
+        throws CryptographyException, GeneralSecurityException
     {
         int bodyLength = packet.length - MAC_BYTES;
         byte[] body = Arrays.copyOf(packet, bodyLength);

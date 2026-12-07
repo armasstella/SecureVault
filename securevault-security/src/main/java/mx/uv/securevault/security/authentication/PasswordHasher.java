@@ -83,18 +83,23 @@ public final class PasswordHasher
 
         try
         {
-            if (passwordBytes.length > 0 && storedHash != null)
+            String encodedHash = "";
+            if (storedHash != null)
             {
-                Matcher matcher = HASH_PATTERN.matcher(storedHash);
-
-                if (matcher.matches())
-                {
-                    salt = DECODER.decode(matcher.group(1));
-                    expectedHash = DECODER.decode(matcher.group(2));
-
-                    deriveHash(passwordBytes, salt, actualHash);
-                    verified = MessageDigest.isEqual(expectedHash, actualHash);
-                }
+                encodedHash = storedHash;
+            }
+            Matcher matcher = HASH_PATTERN.matcher(encodedHash);
+            if (!matcher.matches())
+            {
+                LOGGER.severe("El hash de contraseña almacenado no tiene el formato esperado.");
+                throw new CryptographyException("No fue posible verificar la contraseña almacenada.");
+            }
+            if (passwordBytes.length > 0)
+            {
+                salt = DECODER.decode(matcher.group(1));
+                expectedHash = DECODER.decode(matcher.group(2));
+                deriveHash(passwordBytes, salt, actualHash);
+                verified = MessageDigest.isEqual(expectedHash, actualHash);
             }
         }
         catch (IllegalArgumentException exception)
@@ -171,24 +176,6 @@ public final class PasswordHasher
         catch (CryptoServiceConstraintsException exception)
         {
             LOGGER.log(Level.SEVERE, "Argon2id rechazado por las restricciones criptográficas. Tipo: {0}",
-                exception.getClass().getSimpleName());
-            throw new CryptographyException("No fue posible procesar la contraseña.", exception);
-        }
-        catch (UnsupportedOperationException exception)
-        {
-            LOGGER.log(Level.SEVERE, "La versión o variante de Argon2id no es compatible. Tipo: {0}",
-                exception.getClass().getSimpleName());
-            throw new CryptographyException("No fue posible procesar la contraseña.", exception);
-        }
-        catch (IllegalArgumentException exception)
-        {
-            LOGGER.log(Level.SEVERE, "Argon2id recibió parámetros incompatibles. Tipo: {0}",
-                exception.getClass().getSimpleName());
-            throw new CryptographyException("No fue posible procesar la contraseña.", exception);
-        }
-        catch (IllegalStateException exception)
-        {
-            LOGGER.log(Level.SEVERE, "Argon2id presenta un estado o configuración inválidos. Tipo: {0}",
                 exception.getClass().getSimpleName());
             throw new CryptographyException("No fue posible procesar la contraseña.", exception);
         }

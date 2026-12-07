@@ -1,8 +1,8 @@
 package mx.uv.securevault.security.encryption;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
-import mx.uv.securevault.security.exceptions.CryptographyException;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,7 +17,7 @@ class AesGcmCipherTest
     private final AesGcmCipher cipher = new AesGcmCipher();
 
     @Test
-    void encryptAndDecryptValidData() throws CryptographyException
+    void encryptAndDecryptValidData() throws GeneralSecurityException
     {
         byte[] key = cipher.generateKey();
         byte[] plaintext = "Orden financiera".getBytes(StandardCharsets.UTF_8);
@@ -30,7 +30,7 @@ class AesGcmCipherTest
     }
 
     @Test
-    void generateDifferentInitializationVectors() throws CryptographyException
+    void generateDifferentInitializationVectors() throws GeneralSecurityException
     {
         byte[] key = cipher.generateKey();
         byte[] plaintext = {1, 2, 3};
@@ -43,7 +43,7 @@ class AesGcmCipherTest
     }
 
     @Test
-    void rejectTamperedDataAndIncorrectKey() throws CryptographyException
+    void rejectTamperedDataAndIncorrectKey() throws GeneralSecurityException
     {
         byte[] key = cipher.generateKey();
         byte[] plaintext = {1, 2, 3};
@@ -60,7 +60,7 @@ class AesGcmCipherTest
     }
 
     @Test
-    void rejectInvalidInputsAndSupportEmptyPlaintext() throws CryptographyException
+    void rejectInvalidInputsAndSupportEmptyPlaintext() throws GeneralSecurityException
     {
         byte[] key = cipher.generateKey();
         byte[] empty = new byte[0];
@@ -76,7 +76,7 @@ class AesGcmCipherTest
     }
 
     @Test
-    void decryptKnownReferenceVector() throws CryptographyException
+    void decryptKnownReferenceVector() throws GeneralSecurityException
     {
         byte[] key = new byte[KEY_LENGTH];
         byte[] packet = decodeHex("0000000000000000000000000388dace60b6a392f328c2b971b2fe78"

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PasswordHasherTest
 {
@@ -51,8 +52,12 @@ class PasswordHasherTest
     void verifyShouldRejectMalformedHashAndInvalidInput() throws CryptographyException
     {
         char[] candidate = "Prueba-ñ-123".toCharArray();
-        assertFalse(passwordHasher.verify(candidate, REFERENCE_HASH.replace("m=19456", "m=99999999")));
+        assertThrows(CryptographyException.class,
+            () -> passwordHasher.verify(candidate, REFERENCE_HASH.replace("m=19456", "m=99999999")));
         assertArrayEquals(new char[candidate.length], candidate);
+        char[] missingHashCandidate = "Prueba-ñ-123".toCharArray();
+        assertThrows(CryptographyException.class, () -> passwordHasher.verify(missingHashCandidate, null));
+        assertArrayEquals(new char[missingHashCandidate.length], missingHashCandidate);
         assertFalse(passwordHasher.hash(null).isPresent());
         assertFalse(passwordHasher.hash(new char[0]).isPresent());
         assertFalse(passwordHasher.hash(new char[]{'\uD800'}).isPresent());
