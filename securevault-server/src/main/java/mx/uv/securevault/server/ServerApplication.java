@@ -13,6 +13,9 @@ import javax.net.ssl.SSLServerSocket;
 import mx.uv.securevault.contracts.communication.ConnectionRateLimiter;
 import mx.uv.securevault.contracts.communication.NetworkConfiguration;
 import mx.uv.securevault.contracts.communication.TlsConnectionListener;
+import mx.uv.securevault.dataaccess.connection.DatabaseConfiguration;
+import mx.uv.securevault.dataaccess.connection.DatabaseHealthCheck;
+import mx.uv.securevault.dataaccess.connection.MySqlConnectionFactory;
 import mx.uv.securevault.security.authentication.PskConfiguration;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.exceptions.CryptographyException;
@@ -21,7 +24,7 @@ import mx.uv.securevault.server.communication.ServerRequestHandler;
 
 public final class ServerApplication
 {
-    private static final int ARGUMENT_COUNT = 3;
+    private static final int ARGUMENT_COUNT = 4;
     private static final int CONNECTIONS_PER_SECOND = 32;
     private static final int DEFAULT_WORKERS = 8;
     private static final int MAX_WORKERS = 16;
@@ -41,7 +44,7 @@ public final class ServerApplication
         }
         else
         {
-            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha y puerto.");
+            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto y almacén de confianza MySQL.");
         }
         if (!success)
         {
@@ -58,18 +61,28 @@ public final class ServerApplication
         Optional<Integer> rate = configuration.readLimit(RATE_PROPERTY, CONNECTIONS_PER_SECOND, MAX_RATE);
         if (address.isPresent() && workers.isPresent() && rate.isPresent())
         {
-            Optional<byte[]> configured = new PskConfiguration().load();
-            if (configured.isPresent())
+            DatabaseConfiguration databaseConfiguration = new DatabaseConfiguration();
+            Optional<MySqlConnectionFactory> configuredDatabase = databaseConfiguration.read(console, args[3]);
+            if (configuredDatabase.isPresent())
             {
-                byte[] psk = configured.get();
-                try
+                byte[] psk = null;
+                try (MySqlConnectionFactory database = configuredDatabase.get())
                 {
-                    ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
-                    SSLContext identity = reader.readServerContext(Paths.get(args[0]));
-                    ServerRequestHandler handler = new ServerRequestHandler(psk);
-                    ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
-                    TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
-                    success = listen(identity, address.get(), service);
+                    DatabaseHealthCheck healthCheck = new DatabaseHealthCheck(database);
+                    if (healthCheck.verify())
+                    {
+                        Optional<byte[]> configured = new PskConfiguration().load();
+                        if (configured.isPresent())
+                        {
+                            psk = configured.get();
+                            ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
+                            SSLContext identity = reader.readServerContext(Paths.get(args[0]));
+                            ServerRequestHandler handler = new ServerRequestHandler(psk);
+                            ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                            TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                            success = listen(identity, address.get(), service);
+                        }
+                    }
                 }
                 catch (CryptographyException exception)
                 {
@@ -81,7 +94,10 @@ public final class ServerApplication
                 }
                 finally
                 {
-                    Arrays.fill(psk, (byte) 0);
+                    if (psk != null)
+                    {
+                        Arrays.fill(psk, (byte) 0);
+                    }
                 }
             }
         }
