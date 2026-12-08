@@ -62,11 +62,11 @@ public final class ServerApplication
         if (address.isPresent() && workers.isPresent() && rate.isPresent())
         {
             DatabaseConfiguration databaseConfiguration = new DatabaseConfiguration();
-            Optional<MySqlConnectionFactory> configuredDatabase = databaseConfiguration.read(console, args[3]);
-            if (configuredDatabase.isPresent())
+            MySqlConnectionFactory configuredDatabase = databaseConfiguration.read(console, args[3]);
+            if (configuredDatabase != null)
             {
                 byte[] psk = null;
-                try (MySqlConnectionFactory database = configuredDatabase.get())
+                try (MySqlConnectionFactory database = configuredDatabase)
                 {
                     DatabaseHealthCheck healthCheck = new DatabaseHealthCheck(database);
                     if (healthCheck.verify())

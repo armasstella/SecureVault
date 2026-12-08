@@ -9,7 +9,6 @@ import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -37,9 +36,9 @@ public final class PasswordHasher
 
     private static final Logger LOGGER = Logger.getLogger(PasswordHasher.class.getName());
 
-    public Optional<String> hash(char[] password) throws CryptographyException
+    public String hash(char[] password) throws CryptographyException
     {
-        Optional<String> result = Optional.empty();
+        String passwordHash = null;
         byte[] passwordBytes = consumePassword(password);
 
         if (passwordBytes.length > 0)
@@ -53,8 +52,8 @@ public final class PasswordHasher
                 secureRandom.nextBytes(salt);
 
                 deriveHash(passwordBytes, salt, hash);
-                result = Optional.of(PREFIX + ENCODER.encodeToString(salt)
-                    + "$" + ENCODER.encodeToString(hash));
+                passwordHash = PREFIX + ENCODER.encodeToString(salt)
+                    + "$" + ENCODER.encodeToString(hash);
             }
             catch (ProviderException exception)
             {
@@ -70,7 +69,7 @@ public final class PasswordHasher
             }
         }
 
-        return result;
+        return passwordHash;
     }
 
     public boolean verify(char[] password, String storedHash) throws CryptographyException

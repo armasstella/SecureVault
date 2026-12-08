@@ -7,16 +7,15 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
-import java.util.Optional;
 import java.util.logging.Logger;
 
 public final class DatabaseConfiguration
 {
     private static final Logger LOGGER = Logger.getLogger(DatabaseConfiguration.class.getName());
 
-    public Optional<MySqlConnectionFactory> read(Console console, String trustStorePath)
+    public MySqlConnectionFactory read(Console console, String trustStorePath)
     {
-        Optional<MySqlConnectionFactory> result = Optional.empty();
+        MySqlConnectionFactory connectionFactory = null;
         char[] databasePassword = null;
         char[] trustStorePassword = null;
         String failureMessage = "La configuración de acceso a MySQL está incompleta.";
@@ -32,8 +31,8 @@ public final class DatabaseConfiguration
                     trustStorePassword = console.readPassword("Contraseña del almacén de confianza MySQL: ");
                     if (trustStorePassword != null && trustStorePassword.length > 0)
                     {
-                        result = Optional.of(new MySqlConnectionFactory(trustStore, databasePassword,
-                            trustStorePassword));
+                        connectionFactory = new MySqlConnectionFactory(trustStore, databasePassword,
+                            trustStorePassword);
                     }
                 }
             }
@@ -56,19 +55,19 @@ public final class DatabaseConfiguration
         }
         finally
         {
-            if (!result.isPresent())
+            if (connectionFactory == null)
             {
                 clear(databasePassword);
                 clear(trustStorePassword);
             }
         }
 
-        if (!result.isPresent())
+        if (connectionFactory == null)
         {
             LOGGER.severe(failureMessage);
         }
 
-        return result;
+        return connectionFactory;
     }
 
     private void clear(char[] password)

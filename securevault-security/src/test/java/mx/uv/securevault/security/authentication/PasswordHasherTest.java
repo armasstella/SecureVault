@@ -1,12 +1,13 @@
 package mx.uv.securevault.security.authentication;
 
-import java.util.Optional;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -21,12 +22,12 @@ class PasswordHasherTest
     void hashShouldVerifyCorrectPasswordAndClearInputs() throws CryptographyException
     {
         char[] password = "Prueba-ñ-123".toCharArray();
-        Optional<String> storedHash = passwordHasher.hash(password);
-        assertTrue(storedHash.isPresent());
+        String storedHash = passwordHasher.hash(password);
+        assertNotNull(storedHash);
         assertArrayEquals(new char[password.length], password);
 
         char[] candidate = "Prueba-ñ-123".toCharArray();
-        assertTrue(passwordHasher.verify(candidate, storedHash.get()));
+        assertTrue(passwordHasher.verify(candidate, storedHash));
         assertArrayEquals(new char[candidate.length], candidate);
     }
 
@@ -41,11 +42,11 @@ class PasswordHasherTest
     @Test
     void hashShouldGenerateDifferentSalts() throws CryptographyException
     {
-        Optional<String> first = passwordHasher.hash("Prueba-ñ-123".toCharArray());
-        Optional<String> second = passwordHasher.hash("Prueba-ñ-123".toCharArray());
-        assertTrue(first.isPresent());
-        assertTrue(second.isPresent());
-        assertNotEquals(first.get(), second.get());
+        String first = passwordHasher.hash("Prueba-ñ-123".toCharArray());
+        String second = passwordHasher.hash("Prueba-ñ-123".toCharArray());
+        assertNotNull(first);
+        assertNotNull(second);
+        assertNotEquals(first, second);
     }
 
     @Test
@@ -58,9 +59,9 @@ class PasswordHasherTest
         char[] missingHashCandidate = "Prueba-ñ-123".toCharArray();
         assertThrows(CryptographyException.class, () -> passwordHasher.verify(missingHashCandidate, null));
         assertArrayEquals(new char[missingHashCandidate.length], missingHashCandidate);
-        assertFalse(passwordHasher.hash(null).isPresent());
-        assertFalse(passwordHasher.hash(new char[0]).isPresent());
-        assertFalse(passwordHasher.hash(new char[]{'\uD800'}).isPresent());
+        assertNull(passwordHasher.hash(null));
+        assertNull(passwordHasher.hash(new char[0]));
+        assertNull(passwordHasher.hash(new char[]{'\uD800'}));
     }
 
     @Test
