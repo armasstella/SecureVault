@@ -1,8 +1,10 @@
 package mx.uv.securevault.security.integrity;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.ProviderException;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -16,21 +18,34 @@ public final class Sha256Hasher
 
     public Optional<byte[]> hash(byte[] data) throws CryptographyException
     {
-        Optional<byte[]> result = Optional.empty();
+        Optional<byte[]> hash = Optional.ofNullable(hashData(data, false));
+        return hash;
+    }
 
+    public byte[] hashUtf8(String text) throws CryptographyException
+    {
+        byte[] hash = null;
+        if (text != null)
+        {
+            hash = hashData(text.getBytes(StandardCharsets.UTF_8), true);
+        }
+        return hash;
+    }
+
+    private byte[] hashData(byte[] data, boolean clearInput) throws CryptographyException
+    {
+        byte[] hash = null;
         if (data != null)
         {
             try
             {
                 MessageDigest digest = MessageDigest.getInstance(ALGORITHM);
-                byte[] hash = digest.digest(data);
+                hash = digest.digest(data);
                 if (hash.length != HASH_LENGTH)
                 {
                     LOGGER.severe("SHA-256 no produjo un hash de la longitud esperada.");
                     throw new CryptographyException("No fue posible calcular la integridad de los datos.");
                 }
-
-                result = Optional.of(hash);
             }
             catch (NoSuchAlgorithmException exception)
             {
@@ -43,8 +58,14 @@ public final class Sha256Hasher
                     exception.getClass().getSimpleName());
                 throw new CryptographyException("No fue posible calcular la integridad de los datos.", exception);
             }
+            finally
+            {
+                if (clearInput)
+                {
+                    Arrays.fill(data, (byte) 0);
+                }
+            }
         }
-
-        return result;
+        return hash;
     }
 }
