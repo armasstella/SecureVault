@@ -3,6 +3,7 @@ package mx.uv.securevault.dataaccess.repository;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import mx.uv.securevault.dataaccess.model.OrderPersistenceResult;
 import mx.uv.securevault.dataaccess.model.StoredOrder;
 import mx.uv.securevault.domain.order.OrderStatus;
 import mx.uv.securevault.domain.order.OrderDecision;
@@ -69,9 +70,9 @@ public final class OrderRepository
         return key;
     }
 
-    public Registration store(EncryptedOrder encrypted) throws PersistenceException
+    public OrderPersistenceResult store(EncryptedOrder encrypted) throws PersistenceException
     {
-        Registration registration;
+        OrderPersistenceResult registration;
         try (Connection connection = connectionFactory.open())
         {
             connection.setAutoCommit(false);
@@ -124,9 +125,9 @@ public final class OrderRepository
         return order;
     }
 
-    public Registration decide(StoredOrder original, SignedDecision signedDecision) throws PersistenceException
+    public OrderPersistenceResult decide(StoredOrder original, SignedDecision signedDecision) throws PersistenceException
     {
-        Registration registration;
+        OrderPersistenceResult registration;
         try (Connection connection = connectionFactory.open())
         {
             connection.setAutoCommit(false);
@@ -200,13 +201,13 @@ public final class OrderRepository
         return order;
     }
 
-    private Registration decideTransaction(Connection connection, StoredOrder original, SignedDecision signedDecision)
+    private OrderPersistenceResult decideTransaction(Connection connection, StoredOrder original, SignedDecision signedDecision)
     {
-        Registration registration = Registration.ERROR;
+        OrderPersistenceResult registration = OrderPersistenceResult.ERROR;
         try
         {
             registration = updateDecision(connection, original, signedDecision);
-            if (registration == Registration.STORED)
+            if (registration == OrderPersistenceResult.STORED)
             {
                 if (audit.appendDecision(connection, original.getId(), signedDecision.getDecision()))
                 {
@@ -215,7 +216,7 @@ public final class OrderRepository
                 else
                 {
                     connection.rollback();
-                    registration = Registration.ERROR;
+                    registration = OrderPersistenceResult.ERROR;
                 }
             }
             else
@@ -227,25 +228,25 @@ public final class OrderRepository
         {
             LOGGER.severe("No fue posible completar la transacción de decisión. Tipo: " + exception.getClass().getSimpleName());
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         catch (PersistenceException exception)
         {
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         catch (CryptographyException exception)
         {
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         return registration;
     }
 
-    private Registration updateDecision(Connection connection, StoredOrder original, SignedDecision signedDecision)
+    private OrderPersistenceResult updateDecision(Connection connection, StoredOrder original, SignedDecision signedDecision)
         throws PersistenceException
     {
-        Registration registration = Registration.CONFLICT;
+        OrderPersistenceResult registration = OrderPersistenceResult.CONFLICT;
         try (PreparedStatement statement = connection.prepareStatement(UPDATE_DECISION))
         {
             statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
@@ -261,7 +262,7 @@ public final class OrderRepository
             statement.setBytes(19, signedDecision.getKeyFingerprint());
             if (statement.executeUpdate() == 1)
             {
-                registration = Registration.STORED;
+                registration = OrderPersistenceResult.STORED;
             }
         }
         catch (SQLException exception)
@@ -299,13 +300,13 @@ public final class OrderRepository
         return rows;
     }
 
-    private Registration storeTransaction(Connection connection, EncryptedOrder encrypted)
+    private OrderPersistenceResult storeTransaction(Connection connection, EncryptedOrder encrypted)
     {
-        Registration registration = Registration.ERROR;
+        OrderPersistenceResult registration = OrderPersistenceResult.ERROR;
         try
         {
             registration = insert(connection, encrypted);
-            if (registration == Registration.STORED)
+            if (registration == OrderPersistenceResult.STORED)
             {
                 if (audit.appendRegistration(connection, encrypted.getSignedOrder().getOrder()))
                 {
@@ -314,7 +315,7 @@ public final class OrderRepository
                 else
                 {
                     connection.rollback();
-                    registration = Registration.ERROR;
+                    registration = OrderPersistenceResult.ERROR;
                 }
             }
             else
@@ -326,24 +327,24 @@ public final class OrderRepository
         {
             LOGGER.severe("No fue posible completar la transacción de registro. Tipo: " + exception.getClass().getSimpleName());
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         catch (PersistenceException exception)
         {
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         catch (CryptographyException exception)
         {
             rollback(connection);
-            registration = Registration.ERROR;
+            registration = OrderPersistenceResult.ERROR;
         }
         return registration;
     }
 
-    private Registration insert(Connection connection, EncryptedOrder encrypted) throws PersistenceException
+    private OrderPersistenceResult insert(Connection connection, EncryptedOrder encrypted) throws PersistenceException
     {
-        Registration registration;
+        OrderPersistenceResult registration;
         SignedOrder signed = encrypted.getSignedOrder();
         Order order = signed.getOrder();
         try (PreparedStatement statement = connection.prepareStatement(INSERT_ORDER))
@@ -360,17 +361,17 @@ public final class OrderRepository
             statement.setLong(9, order.getOperatorId());
             statement.setString(10, Role.OPERATOR.name());
             statement.setBytes(11, signed.getKeyFingerprint());
-            registration = Registration.REJECTED;
+            registration = OrderPersistenceResult.REJECTED;
             if (statement.executeUpdate() == 1)
             {
-                registration = Registration.STORED;
+                registration = OrderPersistenceResult.STORED;
             }
         }
         catch (SQLIntegrityConstraintViolationException exception)
         {
             if (exception.getErrorCode() == DUPLICATE_KEY)
             {
-                registration = Registration.CONFLICT;
+                registration = OrderPersistenceResult.CONFLICT;
             }
             else
             {
@@ -398,11 +399,4 @@ public final class OrderRepository
         }
     }
 
-    public enum Registration
-    {
-        STORED,
-        CONFLICT,
-        REJECTED,
-        ERROR
-    }
 }

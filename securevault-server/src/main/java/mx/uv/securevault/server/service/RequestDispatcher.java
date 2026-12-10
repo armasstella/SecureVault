@@ -12,6 +12,8 @@ import mx.uv.securevault.contracts.protocol.MessageCodec;
 import mx.uv.securevault.contracts.protocol.ProtocolMessage;
 import mx.uv.securevault.contracts.protocol.RequestType;
 import mx.uv.securevault.contracts.protocol.ResultCode;
+import mx.uv.securevault.dataaccess.model.AuditEventType;
+import mx.uv.securevault.dataaccess.repository.AuditChainRepository;
 import mx.uv.securevault.domain.authentication.Role;
 import mx.uv.securevault.domain.authentication.UserIdentity;
 import mx.uv.securevault.domain.exceptions.PersistenceException;
@@ -31,15 +33,18 @@ public final class RequestDispatcher
     private final SessionService sessions;
     private final OrderRegistrationService orders;
     private final OrderAuthorizationService authorizations;
+    private final AuditChainRepository audit;
 
     public RequestDispatcher(PasswordVerificationService passwords, MfaVerificationService mfa,
-                             SessionService sessions, OrderRegistrationService orders, OrderAuthorizationService authorizations)
+                             SessionService sessions, OrderRegistrationService orders, OrderAuthorizationService authorizations,
+                             AuditChainRepository audit)
     {
         this.passwords = passwords;
         this.mfa = mfa;
         this.sessions = sessions;
         this.orders = orders;
         this.authorizations = authorizations;
+        this.audit = audit;
     }
 
     public byte[] dispatch(byte[] request)
@@ -140,7 +145,11 @@ public final class RequestDispatcher
             UUID challenge = guard.createChallenge(verification.getIdentity());
             if (challenge != null)
             {
-                reply = response(ResultCode.MFA_REQUIRED, protocol.challengePayload(challenge));
+                reply = response(ResultCode.INTERNAL_ERROR);
+                if (audit.recordSecurityEvent(verification.getIdentity().getId(), AuditEventType.LOGIN_PASSWORD_VERIFIED))
+                {
+                    reply = response(ResultCode.MFA_REQUIRED, protocol.challengePayload(challenge));
+                }
             }
             else
             {
@@ -149,11 +158,13 @@ public final class RequestDispatcher
         }
         else if (verification.getStatus() == PasswordVerification.Status.ERROR)
         {
+            audit.recordSecurityEvent(null, AuditEventType.LOGIN_PASSWORD_ERROR);
             reply = response(ResultCode.INTERNAL_ERROR);
         }
         else
         {
             LOGGER.warning("Primer factor de autenticación rechazado.");
+            audit.recordSecurityEvent(null, AuditEventType.LOGIN_PASSWORD_REJECTED);
             reply = response(ResultCode.AUTHENTICATION_FAILED);
         }
         return reply;
@@ -166,6 +177,7 @@ public final class RequestDispatcher
         UserIdentity identity = guard.consumeChallenge(challenge);
         if (identity == null)
         {
+            LOGGER.warning("Verificación MFA rechazada: solicitud de autenticación no vigente.");
             reply = response(ResultCode.AUTHENTICATION_FAILED);
         }
         else
@@ -176,21 +188,28 @@ public final class RequestDispatcher
                 String token = sessions.issue(identity);
                 if (token != null)
                 {
-                    LOGGER.info("Autenticación multifactor completada.");
-                    reply = response(ResultCode.SUCCESS, token.getBytes(StandardCharsets.US_ASCII));
+                    reply = response(ResultCode.INTERNAL_ERROR);
+                    if (audit.recordSecurityEvent(identity.getId(), AuditEventType.LOGIN_MFA_VERIFIED))
+                    {
+                        LOGGER.info("Autenticación multifactor completada.");
+                        reply = response(ResultCode.SUCCESS, token.getBytes(StandardCharsets.US_ASCII));
+                    }
                 }
                 else
                 {
+                    audit.recordSecurityEvent(identity.getId(), AuditEventType.LOGIN_MFA_ERROR);
                     reply = response(ResultCode.INTERNAL_ERROR);
                 }
             }
             else if (verification == MfaVerification.ERROR)
             {
+                audit.recordSecurityEvent(identity.getId(), AuditEventType.LOGIN_MFA_ERROR);
                 reply = response(ResultCode.INTERNAL_ERROR);
             }
             else
             {
                 LOGGER.warning("Segundo factor de autenticación rechazado.");
+                audit.recordSecurityEvent(identity.getId(), AuditEventType.LOGIN_MFA_REJECTED);
                 reply = response(ResultCode.AUTHENTICATION_FAILED);
             }
         }
@@ -205,11 +224,13 @@ public final class RequestDispatcher
         UserIdentity identity = sessions.validate(token);
         if (identity == null)
         {
+            LOGGER.warning("Petición rechazada por sesión no válida.");
             reply = response(ResultCode.INVALID_TOKEN);
         }
         else if (!isAllowed(type, identity.getRole()))
         {
             LOGGER.warning("Petición rechazada por falta de permisos.");
+            audit.recordSecurityEvent(identity.getId(), AuditEventType.ACCESS_DENIED);
             reply = response(ResultCode.FORBIDDEN);
         }
         else if (type == RequestType.LOGOUT || type == RequestType.SESSION_STATUS
@@ -227,6 +248,7 @@ public final class RequestDispatcher
         else if (type == RequestType.REGISTER_ORDER)
         {
             ResultCode status = orders.register(identity, payload, Short.BYTES + token.length());
+            recordOrderFailure(identity, status, RequestType.REGISTER_ORDER);
             reply = response(status);
         }
         else if (identity.getRole() == Role.AUTHORIZER)
@@ -258,6 +280,7 @@ public final class RequestDispatcher
         else if (type == RequestType.DECIDE_ORDER)
         {
             ResultCode status = authorizations.decide(identity, body.array(), body.arrayOffset());
+            recordOrderFailure(identity, status, RequestType.DECIDE_ORDER);
             reply = response(status);
         }
         return reply;
@@ -279,6 +302,7 @@ public final class RequestDispatcher
         else if (sessions.revoke(token))
         {
             LOGGER.info("Sesión revocada correctamente.");
+            audit.recordSecurityEvent(identity.getId(), AuditEventType.SESSION_REVOKED);
             reply = response(ResultCode.SUCCESS);
         }
         else
@@ -286,6 +310,27 @@ public final class RequestDispatcher
             reply = response(ResultCode.INVALID_TOKEN);
         }
         return reply;
+    }
+
+    private void recordOrderFailure(UserIdentity identity, ResultCode status, RequestType type)
+    {
+        if (status != ResultCode.SUCCESS && status != ResultCode.RATE_LIMITED)
+        {
+            AuditEventType event = AuditEventType.ORDER_REGISTRATION_REJECTED;
+            if (type == RequestType.DECIDE_ORDER)
+            {
+                event = AuditEventType.ORDER_DECISION_REJECTED;
+                if (status == ResultCode.INTERNAL_ERROR)
+                {
+                    event = AuditEventType.ORDER_DECISION_ERROR;
+                }
+            }
+            else if (status == ResultCode.INTERNAL_ERROR)
+            {
+                event = AuditEventType.ORDER_REGISTRATION_ERROR;
+            }
+            audit.recordSecurityEvent(identity.getId(), event);
+        }
     }
 
     private boolean isAllowed(RequestType type, Role role)

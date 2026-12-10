@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import mx.uv.securevault.contracts.protocol.ResultCode;
 import mx.uv.securevault.dataaccess.model.EncryptedOrder;
+import mx.uv.securevault.dataaccess.model.OrderPersistenceResult;
 import mx.uv.securevault.dataaccess.repository.OrderRepository;
 import mx.uv.securevault.domain.authentication.Role;
 import mx.uv.securevault.domain.authentication.UserIdentity;
@@ -136,24 +137,24 @@ public final class OrderRegistrationService
         {
             SignedOrder signed = SignedOrder.create(order, submission.getSignature(), signingKey.getFingerprint());
             EncryptedOrder encrypted = new EncryptedOrder(signed, encryptedOrderData, encryptedDocument);
-            OrderRepository.Registration registration = repository.store(encrypted);
+            OrderPersistenceResult registration = repository.store(encrypted);
             status = registrationStatus(registration);
         }
         return status;
     }
 
-    private ResultCode registrationStatus(OrderRepository.Registration registration)
+    private ResultCode registrationStatus(OrderPersistenceResult registration)
     {
         ResultCode status = ResultCode.INTERNAL_ERROR;
-        if (registration == OrderRepository.Registration.STORED)
+        if (registration == OrderPersistenceResult.STORED)
         {
             status = ResultCode.SUCCESS;
         }
-        else if (registration == OrderRepository.Registration.CONFLICT)
+        else if (registration == OrderPersistenceResult.CONFLICT)
         {
             status = ResultCode.CONFLICT;
         }
-        else if (registration == OrderRepository.Registration.REJECTED)
+        else if (registration == OrderPersistenceResult.REJECTED)
         {
             status = ResultCode.FORBIDDEN;
         }

@@ -97,14 +97,15 @@ public final class ServerApplication
                                  JwtTokenService tokens = JwtTokenService.read(console, Paths.get(args[4]));
                                  OrderCipher orderCipher = OrderCipher.read(console, Paths.get(args[4])))
                             {
-                                OrderRepository repository = new OrderRepository(database, new AuditChainRepository());
+                                AuditChainRepository audit = new AuditChainRepository(database);
+                                OrderRepository repository = new OrderRepository(database, audit);
                                 OrderIntegrityVerifier integrity = new OrderIntegrityVerifier(repository, orderCipher);
                                 OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher, integrity);
                                 PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
                                 MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
                                 SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
                                 OrderAuthorizationService authorizations = new OrderAuthorizationService(repository, integrity, mfa);
-                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations);
+                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations, audit);
                                 ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
                                 ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
                                 TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());

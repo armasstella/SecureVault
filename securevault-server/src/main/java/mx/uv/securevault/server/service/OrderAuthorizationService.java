@@ -7,6 +7,7 @@ import mx.uv.securevault.contracts.protocol.MessageCodec;
 import mx.uv.securevault.contracts.protocol.PendingOrdersProtocol;
 import mx.uv.securevault.contracts.protocol.ResultCode;
 import mx.uv.securevault.dataaccess.model.StoredOrder;
+import mx.uv.securevault.dataaccess.model.OrderPersistenceResult;
 import mx.uv.securevault.dataaccess.repository.OrderRepository;
 import mx.uv.securevault.domain.authentication.Role;
 import mx.uv.securevault.domain.authentication.UserIdentity;
@@ -217,13 +218,13 @@ public final class OrderAuthorizationService
         }
         else if (verification == MfaVerification.VERIFIED && signed != null)
         {
-            OrderRepository.Registration registration = repository.decide(stored, signed);
+            OrderPersistenceResult registration = repository.decide(stored, signed);
             status = ResultCode.INTERNAL_ERROR;
-            if (registration == OrderRepository.Registration.STORED)
+            if (registration == OrderPersistenceResult.STORED)
             {
                 status = ResultCode.SUCCESS;
             }
-            else if (registration == OrderRepository.Registration.CONFLICT)
+            else if (registration == OrderPersistenceResult.CONFLICT)
             {
                 status = ResultCode.CONFLICT;
             }
