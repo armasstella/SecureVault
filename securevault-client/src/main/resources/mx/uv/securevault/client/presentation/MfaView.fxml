@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.SVGPath?>
+<GridPane xmlns="http://javafx.com/javafx/8.0.40" xmlns:fx="http://javafx.com/fxml/1" prefWidth="1100" prefHeight="700" styleClass="access-root">
+    <columnConstraints>
+        <ColumnConstraints percentWidth="40" hgrow="ALWAYS"/>
+        <ColumnConstraints percentWidth="60" hgrow="ALWAYS"/>
+    </columnConstraints>
+    <rowConstraints>
+        <RowConstraints percentHeight="100" vgrow="ALWAYS"/>
+    </rowConstraints>
+    <children>
+        <StackPane minWidth="0" styleClass="brand-panel">
+            <SVGPath StackPane.alignment="BOTTOM_LEFT" content="M 0 0 A 182 182 0 0 1 182 182 L 151 182 A 151 151 0 0 0 0 31 Z" styleClass="brand-decoration" mouseTransparent="true"/>
+            <VBox StackPane.alignment="TOP_LEFT" maxWidth="550" spacing="26">
+                <padding><Insets top="38" right="34" bottom="48" left="38"/></padding>
+                <children>
+                    <HBox alignment="CENTER_LEFT" spacing="12">
+                        <SVGPath content="M 2 8 L 18 2 L 34 8 L 34 24 Q 34 39 18 47 Q 2 39 2 24 Z M 10 23 L 16 29 L 27 16" styleClass="brand-icon"/>
+                        <Label text="SecureVault" styleClass="brand-name"/>
+                    </HBox>
+                    <Region VBox.vgrow="ALWAYS"/>
+                    <VBox spacing="20">
+                        <Label text="Confirma tu identidad" wrapText="true" styleClass="brand-heading"/>
+                        <Label text="Abre Microsoft Authenticator e introduce el código de seis dígitos." wrapText="true" styleClass="brand-description"/>
+                        <VBox spacing="15">
+                            <children>
+                                <Label text="✓   1. Contraseña verificada" styleClass="brand-feature"/>
+                                <Label text="○   2. Verificación multifactor" styleClass="brand-feature"/>
+                            </children>
+                        </VBox>
+                    </VBox>
+                    <Region VBox.vgrow="ALWAYS"/>
+                </children>
+            </VBox>
+        </StackPane>
+        <ScrollPane GridPane.columnIndex="1" fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" vbarPolicy="AS_NEEDED" styleClass="access-form-scroll">
+            <content>
+                <StackPane alignment="CENTER" styleClass="access-form-panel">
+                    <padding><Insets top="22" right="28" bottom="22" left="28"/></padding>
+                    <VBox prefWidth="540" maxWidth="540" maxHeight="-Infinity" spacing="11" styleClass="access-card">
+                        <children>
+                            <VBox spacing="6">
+                                <Label text="SEGUNDO FACTOR" styleClass="eyebrow"/>
+                                <Label text="Verificación MFA" styleClass="page-heading"/>
+                                <Label text="Utiliza el teclado virtual para ingresar el código." wrapText="true" styleClass="muted-text"/>
+                            </VBox>
+                            <HBox fx:id="codeSlots" alignment="CENTER" spacing="10" prefHeight="46"/>
+                            <GridPane fx:id="keypad" hgap="9" vgap="9">
+                                <columnConstraints>
+                                    <ColumnConstraints percentWidth="33.333" hgrow="ALWAYS"/>
+                                    <ColumnConstraints percentWidth="33.333" hgrow="ALWAYS"/>
+                                    <ColumnConstraints percentWidth="33.334" hgrow="ALWAYS"/>
+                                </columnConstraints>
+                            </GridPane>
+                            <Button fx:id="verifyButton" text="Verificar código" maxWidth="Infinity" prefHeight="45" onAction="#handleVerify" styleClass="primary-button"/>
+                            <Button fx:id="backButton" text="Volver al inicio de sesión" maxWidth="Infinity" onAction="#handleBack" styleClass="link-button"/>
+                            <HBox spacing="10" alignment="CENTER_LEFT" minHeight="38">
+                                <ProgressIndicator fx:id="progressIndicator" prefWidth="23" prefHeight="23" maxWidth="23" maxHeight="23" visible="false" managed="false"/>
+                                <Label fx:id="messageLabel" HBox.hgrow="ALWAYS" maxWidth="Infinity" wrapText="true" styleClass="feedback-text"/>
+                            </HBox>
+                        </children>
+                    </VBox>
+                </StackPane>
+            </content>
+        </ScrollPane>
+    </children>
+</GridPane>

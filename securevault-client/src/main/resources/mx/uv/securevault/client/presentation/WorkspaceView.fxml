@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.SVGPath?>
+
+<BorderPane xmlns="http://javafx.com/javafx/8.0.40" xmlns:fx="http://javafx.com/fxml/1" prefWidth="1100" prefHeight="700" styleClass="workspace-root">
+    <top>
+        <HBox alignment="CENTER_LEFT" spacing="12" prefHeight="70" styleClass="workspace-header">
+            <padding><Insets top="13" right="25" bottom="13" left="25"/></padding>
+            <children>
+                <SVGPath content="M 2 5 L 13 1 L 24 5 L 24 17 Q 24 27 13 33 Q 2 27 2 17 Z M 7 16 L 12 21 L 20 11" styleClass="brand-icon"/>
+                <Label text="SecureVault" styleClass="brand-name"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="usernameLabel" styleClass="header-user"/>
+                <Button fx:id="logoutButton" text="Cerrar sesión" onAction="#handleLogout" styleClass="logout-button"/>
+            </children>
+        </HBox>
+    </top>
+    <center>
+        <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" styleClass="workspace-scroll">
+            <content>
+                <StackPane alignment="TOP_CENTER">
+                    <padding><Insets top="28" right="28" bottom="24" left="28"/></padding>
+                    <children>
+                        <VBox maxWidth="1560" spacing="20">
+                            <children>
+                                <VBox fx:id="operatorPane" VBox.vgrow="ALWAYS" spacing="20" visible="false" managed="false">
+                                    <children>
+                                        <VBox spacing="5">
+                                            <Label text="Registrar orden" styleClass="page-heading"/>
+                                            <Label text="Completa la información y firma digitalmente la solicitud." wrapText="true" styleClass="muted-text"/>
+                                        </VBox>
+                                        <GridPane VBox.vgrow="ALWAYS" hgap="22">
+                                            <columnConstraints>
+                                                <ColumnConstraints percentWidth="64" hgrow="ALWAYS"/>
+                                                <ColumnConstraints percentWidth="36" hgrow="ALWAYS"/>
+                                            </columnConstraints>
+                                            <rowConstraints>
+                                                <RowConstraints vgrow="ALWAYS"/>
+                                            </rowConstraints>
+                                            <children>
+                                                <VBox minWidth="0" spacing="20" styleClass="workspace-card">
+                                                    <children>
+                                                        <Label text="Información de la orden" styleClass="section-heading"/>
+                                                        <VBox spacing="7">
+                                                            <Label text="Beneficiario" styleClass="field-label"/>
+                                                            <TextField fx:id="beneficiaryField" promptText="Nombre del beneficiario" prefHeight="46"/>
+                                                        </VBox>
+                                                        <VBox spacing="7">
+                                                            <Label text="Monto (MXN)" styleClass="field-label"/>
+                                                            <TextField fx:id="amountField" promptText="0.00" prefHeight="46"/>
+                                                        </VBox>
+                                                        <VBox VBox.vgrow="ALWAYS" spacing="7">
+                                                            <Label text="Descripción" styleClass="field-label"/>
+                                                            <TextArea fx:id="descriptionField" promptText="Describe el motivo de la solicitud..." wrapText="true" VBox.vgrow="ALWAYS" minHeight="120" prefRowCount="5"/>
+                                                        </VBox>
+
+                                                        <HBox alignment="CENTER_LEFT" spacing="10">
+                                                            <Button text="Limpiar" onAction="#handleClear" styleClass="secondary-button"/>
+                                                            <Region HBox.hgrow="ALWAYS"/>
+                                                            <Button text="Firmar y enviar orden" disable="true" styleClass="primary-button"/>
+                                                        </HBox>
+                                                        <Label text="El envío de órdenes se habilitará al integrar la firma y persistencia." wrapText="true" styleClass="muted-text"/>
+                                                    </children>
+                                                </VBox>
+                                                <VBox GridPane.columnIndex="1" minWidth="0" spacing="18">
+                                                    <children>
+                                                        <VBox VBox.vgrow="ALWAYS" spacing="12" styleClass="workspace-card">
+                                                            <Label text="Documento de respaldo" wrapText="true" styleClass="section-heading"/>
+                                                            <VBox fx:id="documentDropArea" VBox.vgrow="ALWAYS" alignment="CENTER" minHeight="210" spacing="12" onDragOver="#handleDragOver" onDragDropped="#handleDrop" styleClass="drop-zone">
+                                                                <children>
+                                                                    <SVGPath content="M 3 2 H 22 L 34 14 V 42 H 3 Z M 22 2 V 14 H 34 M 18 34 V 18 M 11 25 L 18 18 L 25 25" styleClass="upload-icon"/>
+                                                                    <Label text="Arrastra tu archivo aquí" wrapText="true" textAlignment="CENTER" styleClass="field-label"/>
+                                                                    <Label text="o selecciónalo manualmente" wrapText="true" textAlignment="CENTER" styleClass="muted-text"/>
+                                                                    <Button text="Seleccionar archivo" onAction="#handleSelectDocument" styleClass="secondary-button"/>
+                                                                    <Label text="PDF · Máximo 5 MiB" styleClass="small-muted"/>
+                                                                </children>
+                                                            </VBox>
+                                                            <Label fx:id="documentLabel" text="Ningún archivo seleccionado" wrapText="true" maxWidth="Infinity" styleClass="muted-text"/>
+                                                            <Button fx:id="removeDocumentButton" text="Quitar archivo" onAction="#handleRemoveDocument" styleClass="link-button"/>
+                                                        </VBox>
+                                                        <VBox spacing="12" styleClass="workspace-card">
+                                                            <Label text="Llave de firma digital" wrapText="true" styleClass="section-heading"/>
+                                                            <Label fx:id="signingLabel" text="Ningún archivo seleccionado" wrapText="true" maxWidth="Infinity" styleClass="muted-text"/>
+                                                            <Button text="Seleccionar llave de firma" onAction="#handleSelectSigningStore" maxWidth="Infinity" styleClass="secondary-button"/>
+                                                        </VBox>
+                                                    </children>
+                                                </VBox>
+                                            </children>
+                                        </GridPane>
+                                    </children>
+                                </VBox>
+                                <VBox fx:id="authorizerPane" VBox.vgrow="ALWAYS" spacing="20" visible="false" managed="false">
+                                    <children>
+                                        <VBox spacing="5">
+                                            <Label text="Órdenes pendientes" styleClass="page-heading"/>
+                                            <Label text="Consulta y revisa las órdenes antes de autorizar o rechazar." wrapText="true" styleClass="muted-text"/>
+                                        </VBox>
+                                        <VBox VBox.vgrow="ALWAYS" spacing="14" styleClass="workspace-card">
+                                            <HBox alignment="CENTER_LEFT" spacing="12">
+                                                <Label text="Solicitudes por revisar" styleClass="section-heading"/>
+                                                <Region HBox.hgrow="ALWAYS"/>
+                                                <Button text="Actualizar" disable="true" styleClass="secondary-button"/>
+                                                <Button text="Ver detalle" disable="true" styleClass="primary-button"/>
+                                            </HBox>
+                                            <TableView VBox.vgrow="ALWAYS" minHeight="250" prefHeight="390">
+                                                <columnResizePolicy>
+                                                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                                                </columnResizePolicy>
+                                                <columns>
+                                                    <TableColumn text="Identificador" prefWidth="180"/>
+                                                    <TableColumn text="Beneficiario" prefWidth="230"/>
+                                                    <TableColumn text="Monto" prefWidth="140"/>
+                                                    <TableColumn text="Fecha" prefWidth="160"/>
+                                                    <TableColumn text="Estado" prefWidth="125"/>
+                                                </columns>
+                                                <placeholder><Label text="Consulta de órdenes aún no habilitada." styleClass="muted-text"/></placeholder>
+                                            </TableView>
+                                        </VBox>
+                                    </children>
+                                </VBox>
+                                <VBox fx:id="auditorPane" VBox.vgrow="ALWAYS" spacing="20" visible="false" managed="false">
+                                    <children>
+                                        <VBox spacing="5">
+                                            <Label text="Auditoría de seguridad" styleClass="page-heading"/>
+                                            <Label text="Consulta órdenes y eventos; verifica su integridad criptográfica." wrapText="true" styleClass="muted-text"/>
+                                        </VBox>
+                                        <VBox VBox.vgrow="ALWAYS" spacing="14" styleClass="workspace-card">
+                                            <HBox alignment="CENTER_LEFT" spacing="12">
+                                                <Label text="Registros de seguridad" styleClass="section-heading"/>
+                                                <Region HBox.hgrow="ALWAYS"/>
+                                                <Button text="Actualizar" disable="true" styleClass="secondary-button"/>
+                                                <Button text="Verificar integridad" disable="true" styleClass="primary-button"/>
+                                            </HBox>
+                                            <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE">
+                                                <tabs>
+                                                    <Tab text="Órdenes">
+                                                        <content>
+                                                            <TableView prefHeight="365">
+                                                                <columnResizePolicy>
+                                                                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                                                                </columnResizePolicy>
+                                                                <columns>
+                                                                    <TableColumn text="Identificador" prefWidth="200"/>
+                                                                    <TableColumn text="Fecha" prefWidth="170"/>
+                                                                    <TableColumn text="Estado" prefWidth="140"/>
+                                                                    <TableColumn text="Integridad" prefWidth="240"/>
+                                                                </columns>
+                                                                <placeholder><Label text="Consulta de órdenes aún no habilitada." styleClass="muted-text"/></placeholder>
+                                                            </TableView>
+                                                        </content>
+                                                    </Tab>
+                                                    <Tab text="Bitácora">
+                                                        <content>
+                                                            <TableView prefHeight="365">
+                                                                <columnResizePolicy>
+                                                                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                                                                </columnResizePolicy>
+                                                                <columns>
+                                                                    <TableColumn text="Identificador" prefWidth="130"/>
+                                                                    <TableColumn text="Fecha" prefWidth="180"/>
+                                                                    <TableColumn text="Evento" prefWidth="250"/>
+                                                                    <TableColumn text="Resultado" prefWidth="190"/>
+                                                                </columns>
+                                                                <placeholder><Label text="Consulta de eventos aún no habilitada." styleClass="muted-text"/></placeholder>
+                                                            </TableView>
+                                                        </content>
+                                                    </Tab>
+                                                </tabs>
+                                            </TabPane>
+                                        </VBox>
+                                    </children>
+                                </VBox>
+                                <Label fx:id="messageLabel" wrapText="true" minHeight="22" maxWidth="Infinity" styleClass="feedback-text"/>
+                            </children>
+                        </VBox>
+                    </children>
+                </StackPane>
+            </content>
+        </ScrollPane>
+    </center>
+</BorderPane>
