@@ -23,6 +23,7 @@ public final class AuthenticationService
     private final SecureClient client;
     private final OrderRegistrationService orders;
     private final OrderAuthorizationService authorizations;
+    private final AuditService audits;
     private byte[] challenge;
     private String token;
     private Role role;
@@ -32,6 +33,7 @@ public final class AuthenticationService
         this.client = client;
         this.orders = new OrderRegistrationService(client);
         this.authorizations = new OrderAuthorizationService(client);
+        this.audits = new AuditService(client);
     }
 
     public synchronized ResultCode login(String username, ReadOnceSecret password)
@@ -185,6 +187,27 @@ public final class AuthenticationService
         authorizations.clearReview();
     }
 
+    public synchronized ResultCode audit(boolean verify)
+    {
+        ResultCode status = ResultCode.INVALID_TOKEN;
+        if (token != null)
+        {
+            status = ResultCode.FORBIDDEN;
+            if (role == Role.AUDITOR)
+            {
+                status = audits.refresh(token, verify);
+            }
+        }
+        handleInvalidSession(status);
+        return status;
+    }
+
+    public synchronized AuditReport getAuditReport()
+    {
+        AuditReport report = audits.getReport();
+        return report;
+    }
+
     public synchronized ResultCode logout()
     {
         ResultCode status = ResultCode.INVALID_TOKEN;
@@ -227,6 +250,7 @@ public final class AuthenticationService
         token = null;
         role = null;
         authorizations.clear();
+        audits.clear();
     }
 
     private ResultCode authorizerStatus()

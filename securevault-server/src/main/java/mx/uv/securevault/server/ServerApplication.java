@@ -31,6 +31,8 @@ import mx.uv.securevault.server.service.OrderAuthorizationService;
 import mx.uv.securevault.server.service.OrderIntegrityVerifier;
 import mx.uv.securevault.dataaccess.repository.OrderRepository;
 import mx.uv.securevault.dataaccess.repository.AuditChainRepository;
+import mx.uv.securevault.dataaccess.repository.AuditReadRepository;
+import mx.uv.securevault.server.service.AuditService;
 import mx.uv.securevault.security.encryption.OrderCipher;
 import mx.uv.securevault.server.service.SessionService;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
@@ -105,7 +107,8 @@ public final class ServerApplication
                                 MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
                                 SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
                                 OrderAuthorizationService authorizations = new OrderAuthorizationService(repository, integrity, mfa);
-                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations, audit);
+                                AuditService auditor = new AuditService(new AuditReadRepository(database), audit, repository, integrity);
+                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations, audit, auditor);
                                 ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
                                 ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
                                 TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());

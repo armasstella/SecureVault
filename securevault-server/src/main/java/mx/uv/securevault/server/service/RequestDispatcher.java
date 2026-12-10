@@ -34,10 +34,11 @@ public final class RequestDispatcher
     private final OrderRegistrationService orders;
     private final OrderAuthorizationService authorizations;
     private final AuditChainRepository audit;
+    private final AuditService auditService;
 
     public RequestDispatcher(PasswordVerificationService passwords, MfaVerificationService mfa,
                              SessionService sessions, OrderRegistrationService orders, OrderAuthorizationService authorizations,
-                             AuditChainRepository audit)
+                             AuditChainRepository audit, AuditService auditService)
     {
         this.passwords = passwords;
         this.mfa = mfa;
@@ -45,6 +46,7 @@ public final class RequestDispatcher
         this.orders = orders;
         this.authorizations = authorizations;
         this.audit = audit;
+        this.auditService = auditService;
     }
 
     public byte[] dispatch(byte[] request)
@@ -256,6 +258,12 @@ public final class RequestDispatcher
             reply = authorizationRequest(type, identity, ByteBuffer.wrap(payload, Short.BYTES + token.length(),
                 payload.length - Short.BYTES - token.length()).slice());
         }
+        else if (identity.getRole() == Role.AUDITOR)
+        {
+            ByteBuffer body = ByteBuffer.wrap(payload, Short.BYTES + token.length(),
+                payload.length - Short.BYTES - token.length()).slice();
+            reply = auditService.execute(type, identity, body);
+        }
         else
         {
             reply = response(ResultCode.NOT_IMPLEMENTED);
@@ -351,7 +359,8 @@ public final class RequestDispatcher
         }
         else if (role == Role.AUDITOR)
         {
-            allowed = type == RequestType.LIST_AUDIT_RECORDS || type == RequestType.AUDIT_INTEGRITY;
+            allowed = type == RequestType.LIST_AUDIT_RECORDS || type == RequestType.AUDIT_INTEGRITY
+                || type == RequestType.LIST_AUDIT_ORDERS || type == RequestType.AUDIT_ORDERS;
         }
         return allowed;
     }

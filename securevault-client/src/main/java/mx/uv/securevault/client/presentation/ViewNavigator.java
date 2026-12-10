@@ -28,6 +28,7 @@ import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import javafx.util.Duration;
 import mx.uv.securevault.client.service.AuthenticationService;
+import mx.uv.securevault.client.service.AuditReport;
 import mx.uv.securevault.client.service.OrderFiles;
 import mx.uv.securevault.domain.order.OrderDetails;
 import mx.uv.securevault.contracts.protocol.ResultCode;
@@ -174,6 +175,17 @@ public final class ViewNavigator
     public void clearReviewedOrder()
     {
         authentication.clearReviewedOrder();
+    }
+
+    public void audit(boolean verify, Consumer<ResultCode> completion)
+    {
+        execute(() -> authentication.audit(verify), completion);
+    }
+
+    public AuditReport getAuditReport()
+    {
+        AuditReport report = authentication.getAuditReport();
+        return report;
     }
 
     public void suspendSessionChecks()

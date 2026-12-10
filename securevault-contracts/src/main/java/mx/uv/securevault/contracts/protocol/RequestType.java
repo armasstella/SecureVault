@@ -14,7 +14,9 @@ public enum RequestType
     AUDIT_INTEGRITY(10),
     GET_ORDER_DETAIL(11),
     SESSION_STATUS(12),
-    SESSION_IDENTITY(13);
+    SESSION_IDENTITY(13),
+    LIST_AUDIT_ORDERS(14),
+    AUDIT_ORDERS(15);
 
     private final int code;
 
