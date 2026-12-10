@@ -1,7 +1,6 @@
 package mx.uv.securevault.contracts.protocol;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
 
 public final class PingProtocol
 {
@@ -9,16 +8,16 @@ public final class PingProtocol
 
     private final MessageCodec messageCodec = new MessageCodec();
 
-    public Optional<byte[]> createRequest()
+    public byte[] createRequest()
     {
-        Optional<byte[]> request = messageCodec.encodeRequest(RequestType.PING, new byte[0]);
+        byte[] request = messageCodec.encodeRequest(RequestType.PING, new byte[0]);
 
         return request;
     }
 
-    public Optional<byte[]> createResponse()
+    public byte[] createResponse()
     {
-        Optional<byte[]> response = messageCodec.encodeResponse(ResultCode.SUCCESS, new byte[0]);
+        byte[] response = messageCodec.encodeResponse(ResultCode.SUCCESS, new byte[0]);
 
         return response;
     }
@@ -26,11 +25,10 @@ public final class PingProtocol
     public boolean isRequest(byte[] data)
     {
         boolean valid = false;
-        Optional<ProtocolMessage<RequestType>> decoded = messageCodec.decodeRequest(data);
+        ProtocolMessage<RequestType> message = messageCodec.decodeRequest(data);
 
-        if (decoded.isPresent())
+        if (message != null)
         {
-            ProtocolMessage<RequestType> message = decoded.get();
             valid = message.getCode() == RequestType.PING && message.getPayload().length == 0;
             message.clearPayload();
         }
@@ -41,11 +39,10 @@ public final class PingProtocol
     public boolean isResponse(byte[] data)
     {
         boolean valid = false;
-        Optional<ProtocolMessage<ResultCode>> decoded = messageCodec.decodeResponse(data);
+        ProtocolMessage<ResultCode> message = messageCodec.decodeResponse(data);
 
-        if (decoded.isPresent())
+        if (message != null)
         {
-            ProtocolMessage<ResultCode> message = decoded.get();
             valid = message.getCode() == ResultCode.SUCCESS && message.getPayload().length == 0;
             message.clearPayload();
         }

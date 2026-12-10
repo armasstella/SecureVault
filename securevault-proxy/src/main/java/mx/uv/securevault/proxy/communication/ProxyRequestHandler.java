@@ -15,6 +15,10 @@ import mx.uv.securevault.contracts.communication.IConnectionHandler;
 import mx.uv.securevault.contracts.communication.TlsFrameChannel;
 import mx.uv.securevault.contracts.exceptions.CommunicationException;
 import mx.uv.securevault.contracts.protocol.PingProtocol;
+import mx.uv.securevault.contracts.protocol.MessageCodec;
+import mx.uv.securevault.contracts.protocol.ProtocolMessage;
+import mx.uv.securevault.contracts.protocol.RequestType;
+import mx.uv.securevault.contracts.protocol.ResultCode;
 import mx.uv.securevault.contracts.protocol.ProtocolLimits;
 import mx.uv.securevault.security.authentication.M2mAuthenticator;
 import mx.uv.securevault.security.encryption.HybridCipher;
@@ -29,6 +33,7 @@ public final class ProxyRequestHandler implements IConnectionHandler
     private final TlsSocketConnector connector = new TlsSocketConnector();
     private final TlsFrameChannel channel = new TlsFrameChannel();
     private final PingProtocol protocol = new PingProtocol();
+    private final MessageCodec codec = new MessageCodec();
     private final HybridCipher hybridCipher = new HybridCipher();
     private final M2mAuthenticator authenticator = new M2mAuthenticator(ProtocolLimits.MAX_MESSAGE_BYTES);
     private final SSLContext backendContext;
@@ -120,10 +125,15 @@ public final class ProxyRequestHandler implements IConnectionHandler
 
     private boolean isAllowedRequest(byte[] request)
     {
-        boolean allowed = protocol.isRequest(request);
-        if (!allowed)
+        ProtocolMessage<RequestType> message = codec.decodeRequest(request);
+        boolean allowed = message != null;
+        if (allowed)
         {
-            LOGGER.warning("El proxy rechazó una operación no habilitada.");
+            message.clearPayload();
+        }
+        else
+        {
+            LOGGER.warning("El proxy rechazó una petición con formato inválido.");
         }
 
         return allowed;
@@ -161,8 +171,10 @@ public final class ProxyRequestHandler implements IConnectionHandler
         throws IOException, CommunicationException
     {
         ConnectionState state = ConnectionState.REJECTED;
-        if (protocol.isResponse(response))
+        ProtocolMessage<ResultCode> message = codec.decodeResponse(response);
+        if (message != null)
         {
+            message.clearPayload();
             state = ConnectionState.COMMUNICATION_FAILED;
             if (channel.send(client, response))
             {

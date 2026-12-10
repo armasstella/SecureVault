@@ -16,6 +16,7 @@ import mx.uv.securevault.security.authentication.M2mAuthenticator;
 import mx.uv.securevault.security.authentication.ReplayWindow;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsSocketConnector;
+import mx.uv.securevault.server.service.RequestDispatcher;
 
 public final class ServerRequestHandler implements IConnectionHandler
 {
@@ -26,10 +27,17 @@ public final class ServerRequestHandler implements IConnectionHandler
     private final M2mAuthenticator authenticator = new M2mAuthenticator(ProtocolLimits.MAX_MESSAGE_BYTES);
     private final ReplayWindow replayWindow = new ReplayWindow();
     private final byte[] key;
+    private final RequestDispatcher dispatcher;
 
     public ServerRequestHandler(byte[] key)
     {
+        this(key, null);
+    }
+
+    public ServerRequestHandler(byte[] key, RequestDispatcher dispatcher)
+    {
         this.key = key;
+        this.dispatcher = dispatcher;
     }
 
     @Override
@@ -39,6 +47,7 @@ public final class ServerRequestHandler implements IConnectionHandler
         ConnectionState state = ConnectionState.NO_RESPONSE;
         byte[] packet = null;
         byte[] request = null;
+        byte[] response = null;
         try
         {
             connector.configureAcceptedSocket(socket);
@@ -51,7 +60,15 @@ public final class ServerRequestHandler implements IConnectionHandler
                 if (authenticated.isPresent())
                 {
                     request = authenticated.get();
-                    state = respond(socket, request);
+                    response = createResponse(request);
+                    if (response != null)
+                    {
+                        state = ConnectionState.COMMUNICATION_FAILED;
+                        if (channel.send(socket, response))
+                        {
+                            state = ConnectionState.COMPLETED;
+                        }
+                    }
                 }
                 else
                 {
@@ -82,29 +99,30 @@ public final class ServerRequestHandler implements IConnectionHandler
             {
                 Arrays.fill(request, (byte) 0);
             }
+            if (response != null)
+            {
+                Arrays.fill(response, (byte) 0);
+            }
         }
 
         return state;
     }
 
-    private ConnectionState respond(SSLSocket socket, byte[] request)
-        throws IOException, CommunicationException
+    private byte[] createResponse(byte[] request)
     {
-        ConnectionState state = ConnectionState.REJECTED;
-        if (protocol.isRequest(request))
+        byte[] response = null;
+        if (dispatcher != null)
         {
-            state = ConnectionState.COMMUNICATION_FAILED;
-            Optional<byte[]> response = protocol.createResponse();
-            if (response.isPresent() && channel.send(socket, response.get()))
-            {
-                state = ConnectionState.COMPLETED;
-            }
+            response = dispatcher.dispatch(request);
+        }
+        else if (protocol.isRequest(request))
+        {
+            response = protocol.createResponse();
         }
         else
         {
-            LOGGER.warning("El servidor rechazó una operación no habilitada.");
+            LOGGER.warning("El servidor de prueba rechazó una operación no habilitada.");
         }
-
-        return state;
+        return response;
     }
 }

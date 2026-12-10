@@ -1,7 +1,5 @@
 package mx.uv.securevault.contracts.protocol;
 
-import java.util.Optional;
-
 public enum RequestType
 {
     PING(1),
@@ -14,33 +12,33 @@ public enum RequestType
     DECIDE_ORDER(8),
     LIST_AUDIT_RECORDS(9),
     AUDIT_INTEGRITY(10),
-    GET_ORDER_DETAIL(11);
+    GET_ORDER_DETAIL(11),
+    SESSION_STATUS(12);
 
-    private final int wireCode;
+    private final int code;
 
-    RequestType(int wireCode)
+    RequestType(int code)
     {
-        this.wireCode = wireCode;
-
+        this.code = code;
     }
 
-    public int getWireCode()
+    public int getCode()
     {
-        return wireCode;
+        return code;
     }
 
-    public static Optional<RequestType> fromWireCode(int wireCode)
+    public static RequestType fromCode(int code)
     {
-        Optional<RequestType> result = Optional.empty();
+        RequestType requestType = null;
 
         for (RequestType value : values())
         {
-            if (value.wireCode == wireCode)
+            if (value.code == code)
             {
-                result = Optional.of(value);
+                requestType = value;
             }
         }
 
-        return result;
+        return requestType;
     }
 }

@@ -1,7 +1,5 @@
 package mx.uv.securevault.contracts.protocol;
 
-import java.util.Optional;
-
 public enum ResultCode
 {
     SUCCESS(0, true),
@@ -14,21 +12,21 @@ public enum ResultCode
     INTEGRITY_REJECTED(7, false),
     RATE_LIMITED(8, false),
     INTERNAL_ERROR(9, false),
-    INVALID_TOKEN(10, false);
+    INVALID_TOKEN(10, false),
+    NOT_IMPLEMENTED(11, false);
 
-    private final int wireCode;
+    private final int code;
     private final boolean success;
 
-    ResultCode(int wireCode, boolean success)
+    ResultCode(int code, boolean success)
     {
-        this.wireCode = wireCode;
+        this.code = code;
         this.success = success;
-
     }
 
-    public int getWireCode()
+    public int getCode()
     {
-        return wireCode;
+        return code;
     }
 
     public boolean isSuccess()
@@ -36,18 +34,18 @@ public enum ResultCode
         return success;
     }
 
-    public static Optional<ResultCode> fromWireCode(int wireCode)
+    public static ResultCode fromCode(int code)
     {
-        Optional<ResultCode> result = Optional.empty();
+        ResultCode resultCode = null;
 
         for (ResultCode value : values())
         {
-            if (value.wireCode == wireCode)
+            if (value.code == code)
             {
-                result = Optional.of(value);
+                resultCode = value;
             }
         }
 
-        return result;
+        return resultCode;
     }
 }

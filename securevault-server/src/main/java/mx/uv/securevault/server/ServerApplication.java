@@ -17,6 +17,16 @@ import mx.uv.securevault.dataaccess.connection.DatabaseConfiguration;
 import mx.uv.securevault.dataaccess.connection.DatabaseHealthCheck;
 import mx.uv.securevault.dataaccess.connection.MySqlConnectionFactory;
 import mx.uv.securevault.security.authentication.PskConfiguration;
+import mx.uv.securevault.security.authentication.MfaSecretCipher;
+import mx.uv.securevault.security.authentication.PasswordHasher;
+import mx.uv.securevault.dataaccess.repository.MfaRepository;
+import mx.uv.securevault.dataaccess.repository.UserRepository;
+import mx.uv.securevault.dataaccess.repository.RevokedTokenRepository;
+import mx.uv.securevault.server.service.JwtTokenService;
+import mx.uv.securevault.server.service.MfaVerificationService;
+import mx.uv.securevault.server.service.PasswordVerificationService;
+import mx.uv.securevault.server.service.RequestDispatcher;
+import mx.uv.securevault.server.service.SessionService;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsContextFactory;
@@ -24,7 +34,7 @@ import mx.uv.securevault.server.communication.ServerRequestHandler;
 
 public final class ServerApplication
 {
-    private static final int ARGUMENT_COUNT = 4;
+    private static final int ARGUMENT_COUNT = 5;
     private static final int CONNECTIONS_PER_SECOND = 32;
     private static final int DEFAULT_WORKERS = 8;
     private static final int MAX_WORKERS = 16;
@@ -44,7 +54,7 @@ public final class ServerApplication
         }
         else
         {
-            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto y almacén de confianza MySQL.");
+            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto, almacén de confianza MySQL y almacén MFA/JWT.");
         }
         if (!success)
         {
@@ -77,10 +87,19 @@ public final class ServerApplication
                             psk = configured.get();
                             ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
                             SSLContext identity = reader.readServerContext(Paths.get(args[0]));
-                            ServerRequestHandler handler = new ServerRequestHandler(psk);
-                            ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
-                            TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
-                            success = listen(identity, address.get(), service);
+                            try (MfaSecretCipher secretCipher = MfaSecretCipher.read(console, Paths.get(args[4]));
+                                 JwtTokenService tokens = JwtTokenService.read(console, Paths.get(args[4])))
+                            {
+                                RequestDispatcher dispatcher = createDispatcher(database, secretCipher, tokens);
+                                ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
+                                ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                                TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                                success = listen(identity, address.get(), service);
+                            }
+                            catch (CryptographyException exception)
+                            {
+                                LOGGER.severe("No fue posible preparar las llaves de autenticación.");
+                            }
                         }
                     }
                 }
@@ -103,6 +122,16 @@ public final class ServerApplication
         }
 
         return success;
+    }
+
+    private RequestDispatcher createDispatcher(MySqlConnectionFactory database, MfaSecretCipher secretCipher,
+                                               JwtTokenService tokens)
+    {
+        PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
+        MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
+        SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
+        RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions);
+        return dispatcher;
     }
 
     private boolean listen(SSLContext identity, InetSocketAddress address, TlsConnectionListener service)

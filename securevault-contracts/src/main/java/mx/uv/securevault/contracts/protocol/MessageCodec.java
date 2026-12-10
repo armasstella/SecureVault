@@ -1,7 +1,6 @@
 package mx.uv.securevault.contracts.protocol;
 
 import java.util.Arrays;
-import java.util.Optional;
 
 public final class MessageCodec
 {
@@ -14,67 +13,67 @@ public final class MessageCodec
     private static final int HEADER_LENGTH = 3;
     private static final int UNSIGNED_BYTE_MASK = 0xFF;
 
-    public Optional<byte[]> encodeRequest(RequestType type, byte[] payload)
+    public byte[] encodeRequest(RequestType type, byte[] payload)
     {
-        Optional<byte[]> result = Optional.empty();
+        byte[] encodedMessage = null;
 
         if (type != null)
         {
-            result = encode(REQUEST_KIND, type.getWireCode(), payload);
+            encodedMessage = encode(REQUEST_KIND, type.getCode(), payload);
         }
 
-        return result;
+        return encodedMessage;
     }
 
-    public Optional<byte[]> encodeResponse(ResultCode code, byte[] payload)
+    public byte[] encodeResponse(ResultCode code, byte[] payload)
     {
-        Optional<byte[]> result = Optional.empty();
+        byte[] encodedMessage = null;
 
         if (code != null)
         {
-            result = encode(RESPONSE_KIND, code.getWireCode(), payload);
+            encodedMessage = encode(RESPONSE_KIND, code.getCode(), payload);
         }
 
-        return result;
+        return encodedMessage;
     }
 
-    public Optional<ProtocolMessage<RequestType>> decodeRequest(byte[] message)
+    public ProtocolMessage<RequestType> decodeRequest(byte[] message)
     {
-        Optional<ProtocolMessage<RequestType>> result = Optional.empty();
+        ProtocolMessage<RequestType> decodedMessage = null;
 
         if (hasValidHeader(message, REQUEST_KIND))
         {
-            Optional<RequestType> type = RequestType.fromWireCode(message[CODE_OFFSET] & UNSIGNED_BYTE_MASK);
+            RequestType type = RequestType.fromCode(message[CODE_OFFSET] & UNSIGNED_BYTE_MASK);
 
-            if (type.isPresent())
+            if (type != null)
             {
-                result = Optional.of(new ProtocolMessage<RequestType>(type.get(), extractPayload(message)));
+                decodedMessage = new ProtocolMessage<RequestType>(type, extractPayload(message));
             }
         }
 
-        return result;
+        return decodedMessage;
     }
 
-    public Optional<ProtocolMessage<ResultCode>> decodeResponse(byte[] message)
+    public ProtocolMessage<ResultCode> decodeResponse(byte[] message)
     {
-        Optional<ProtocolMessage<ResultCode>> result = Optional.empty();
+        ProtocolMessage<ResultCode> decodedMessage = null;
 
         if (hasValidHeader(message, RESPONSE_KIND))
         {
-            Optional<ResultCode> code = ResultCode.fromWireCode(message[CODE_OFFSET] & UNSIGNED_BYTE_MASK);
+            ResultCode code = ResultCode.fromCode(message[CODE_OFFSET] & UNSIGNED_BYTE_MASK);
 
-            if (code.isPresent())
+            if (code != null)
             {
-                result = Optional.of(new ProtocolMessage<ResultCode>(code.get(), extractPayload(message)));
+                decodedMessage = new ProtocolMessage<ResultCode>(code, extractPayload(message));
             }
         }
 
-        return result;
+        return decodedMessage;
     }
 
-    private Optional<byte[]> encode(int kind, int code, byte[] payload)
+    private byte[] encode(int kind, int code, byte[] payload)
     {
-        Optional<byte[]> result = Optional.empty();
+        byte[] encodedMessage = null;
 
         if (payload != null && payload.length <= ProtocolLimits.MAX_MESSAGE_BYTES - HEADER_LENGTH)
         {
@@ -83,10 +82,10 @@ public final class MessageCodec
             message[KIND_OFFSET] = (byte) kind;
             message[CODE_OFFSET] = (byte) code;
             System.arraycopy(payload, 0, message, HEADER_LENGTH, payload.length);
-            result = Optional.of(message);
+            encodedMessage = message;
         }
 
-        return result;
+        return encodedMessage;
     }
 
     private boolean hasValidHeader(byte[] message, int kind)
