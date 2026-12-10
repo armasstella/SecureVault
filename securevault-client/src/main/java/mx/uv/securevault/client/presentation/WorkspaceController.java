@@ -9,6 +9,9 @@ import java.util.logging.Logger;
 import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -19,6 +22,10 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.util.Duration;
 import mx.uv.securevault.contracts.protocol.ProtocolLimits;
+import mx.uv.securevault.contracts.protocol.ResultCode;
+import mx.uv.securevault.client.service.OrderFiles;
+import mx.uv.securevault.domain.order.OrderDetails;
+import mx.uv.securevault.domain.primitives.ReadOnceSecret;
 import mx.uv.securevault.domain.authentication.Role;
 import mx.uv.securevault.domain.primitives.Beneficiary;
 import mx.uv.securevault.domain.primitives.Money;
@@ -27,6 +34,7 @@ import mx.uv.securevault.domain.primitives.OrderDescription;
 public final class WorkspaceController
 {
     private static final int MESSAGE_SECONDS = 8;
+    private static final int MAX_STORE_PASSWORD_LENGTH = 128;
     private static final String ERROR_STYLE = "feedback-error";
     private static final String DOCUMENT_EXTENSION = ".pdf";
     private static final String SIGNING_EXTENSION = ".p12";
@@ -226,12 +234,103 @@ public final class WorkspaceController
             {
                 signingStore = selected;
                 signingLabel.setText(signingStore.getName());
-                showMessage("Archivo de firma seleccionado. Aún no se ha abierto el almacén.");
+                showMessage("Archivo de firma seleccionado.");
             }
             else
             {
                 showError("Selecciona un archivo PKCS12 válido para la firma.");
             }
+        }
+    }
+
+    @FXML
+    private void handleRegister()
+    {
+        OrderDetails details = OrderDetails.create(Money.create(amountField.getText()),
+            Beneficiary.create(beneficiaryField.getText()), OrderDescription.create(descriptionField.getText()));
+        if (details == null)
+        {
+            showError("Completa el beneficiario, el monto y la descripción con datos válidos.");
+        }
+        else if (document == null || signingStore == null)
+        {
+            showError("Selecciona el documento de respaldo y la llave de firma.");
+        }
+        else
+        {
+            ReadOnceSecret password = requestSigningPassword();
+            if (password != null)
+            {
+                OrderFiles files = new OrderFiles(document.toPath(), signingStore.toPath(), password);
+                showMessage("Registrando orden…");
+                navigator.registerOrder(details, files, this::finishRegistration);
+            }
+        }
+    }
+
+    private ReadOnceSecret requestSigningPassword()
+    {
+        Dialog<ButtonType> dialog = new Dialog<ButtonType>();
+        dialog.initOwner(signingLabel.getScene().getWindow());
+        dialog.setTitle("Firma digital");
+        dialog.setHeaderText("Introduce la contraseña del almacén de firma");
+        PasswordField field = new PasswordField();
+        field.setPromptText("Contraseña");
+        field.setTextFormatter(new TextFormatter<String>(this::filterSigningPassword));
+        dialog.getDialogPane().setContent(field);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        Button confirm = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        confirm.disableProperty().bind(field.textProperty().isEmpty());
+        ButtonType decision = dialog.showAndWait().orElse(ButtonType.CANCEL);
+        ReadOnceSecret password = null;
+        if (decision == ButtonType.OK)
+        {
+            password = new ReadOnceSecret(field.getText().toCharArray());
+        }
+        field.clear();
+        return password;
+    }
+
+    private TextFormatter.Change filterSigningPassword(TextFormatter.Change change)
+    {
+        TextFormatter.Change accepted = null;
+        if (change.getControlNewText().length() <= MAX_STORE_PASSWORD_LENGTH)
+        {
+            accepted = change;
+        }
+        return accepted;
+    }
+
+    private void finishRegistration(ResultCode status)
+    {
+        if (status == ResultCode.SUCCESS)
+        {
+            handleClear();
+            showMessage("Orden registrada correctamente. Pendiente de autorización.");
+        }
+        else if (status == ResultCode.INVALID_TOKEN)
+        {
+            navigator.showLogin("La sesión terminó. Inicia sesión nuevamente.");
+        }
+        else if (status == ResultCode.INVALID_REQUEST)
+        {
+            showError("Revisa los datos, el documento PDF y la contraseña de la llave de firma.");
+        }
+        else if (status == ResultCode.INTEGRITY_REJECTED)
+        {
+            showError("No se pudo verificar la firma o la integridad de la orden.");
+        }
+        else if (status == ResultCode.FORBIDDEN)
+        {
+            showError("No tienes permiso para registrar esta orden.");
+        }
+        else if (status == ResultCode.CONFLICT)
+        {
+            showError("La orden ya existe. Consulta su estado antes de repetir la operación.");
+        }
+        else
+        {
+            showError("No se confirmó el registro. Consulta con el responsable antes de repetir la operación.");
         }
     }
 
@@ -264,7 +363,7 @@ public final class WorkspaceController
                     document = selected;
                     documentLabel.setText(document.getName());
                     removeDocumentButton.setDisable(false);
-                    showMessage("Documento seleccionado. El contenido se validará al registrar la orden.");
+                    showMessage("Documento seleccionado.");
                     accepted = true;
                 }
             }

@@ -1,5 +1,6 @@
 package mx.uv.securevault.server.service;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.ProviderException;
@@ -27,13 +28,15 @@ public final class RequestDispatcher
     private final PasswordVerificationService passwords;
     private final MfaVerificationService mfa;
     private final SessionService sessions;
+    private final OrderRegistrationService orders;
 
     public RequestDispatcher(PasswordVerificationService passwords, MfaVerificationService mfa,
-                             SessionService sessions)
+                             SessionService sessions, OrderRegistrationService orders)
     {
         this.passwords = passwords;
         this.mfa = mfa;
         this.sessions = sessions;
+        this.orders = orders;
     }
 
     public byte[] dispatch(byte[] request)
@@ -206,7 +209,8 @@ public final class RequestDispatcher
             LOGGER.warning("Petición rechazada por falta de permisos.");
             reply = response(ResultCode.FORBIDDEN);
         }
-        else if (type == RequestType.LOGOUT || type == RequestType.SESSION_STATUS)
+        else if (type == RequestType.LOGOUT || type == RequestType.SESSION_STATUS
+            || type == RequestType.SESSION_IDENTITY)
         {
             if (protocol.hasOnlyToken(payload, token))
             {
@@ -216,6 +220,11 @@ public final class RequestDispatcher
             {
                 reply = response(ResultCode.INVALID_REQUEST);
             }
+        }
+        else if (type == RequestType.REGISTER_ORDER)
+        {
+            ResultCode status = orders.register(identity, payload, Short.BYTES + token.length());
+            reply = response(status);
         }
         else
         {
@@ -232,6 +241,11 @@ public final class RequestDispatcher
         {
             reply = response(ResultCode.SUCCESS, identity.getRole().name().getBytes(StandardCharsets.US_ASCII));
         }
+        else if (type == RequestType.SESSION_IDENTITY)
+        {
+            byte[] id = ByteBuffer.allocate(Long.BYTES).putLong(identity.getId()).array();
+            reply = response(ResultCode.SUCCESS, id);
+        }
         else if (sessions.revoke(token))
         {
             LOGGER.info("Sesión revocada correctamente.");
@@ -247,7 +261,7 @@ public final class RequestDispatcher
     private boolean isAllowed(RequestType type, Role role)
     {
         boolean allowed = false;
-        if (type == RequestType.SESSION_STATUS || type == RequestType.LOGOUT)
+        if (type == RequestType.SESSION_STATUS || type == RequestType.SESSION_IDENTITY || type == RequestType.LOGOUT)
         {
             allowed = true;
         }

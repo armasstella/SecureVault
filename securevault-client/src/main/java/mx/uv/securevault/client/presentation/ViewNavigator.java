@@ -7,6 +7,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
+import java.util.logging.Level;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -22,8 +23,9 @@ import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import javafx.util.Duration;
 import mx.uv.securevault.client.service.AuthenticationService;
+import mx.uv.securevault.client.service.OrderFiles;
+import mx.uv.securevault.domain.order.OrderDetails;
 import mx.uv.securevault.contracts.protocol.ResultCode;
-import java.util.logging.Level;
 
 public final class ViewNavigator
 {
@@ -113,6 +115,19 @@ public final class ViewNavigator
             task.setOnSucceeded(event -> complete(completion, task.getValue()));
             task.setOnFailed(event -> handleFailure(completion));
             worker.execute(task);
+        }
+    }
+
+    public void registerOrder(OrderDetails details, OrderFiles files, Consumer<ResultCode> completion)
+    {
+        if (busy.get() || workspace == null)
+        {
+            files.close();
+            completion.accept(ResultCode.INVALID_REQUEST);
+        }
+        else
+        {
+            execute(() -> authentication.registerOrder(details, files), completion);
         }
     }
 

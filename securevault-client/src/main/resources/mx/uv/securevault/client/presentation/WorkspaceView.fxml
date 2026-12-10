@@ -75,7 +75,7 @@
                                                         <HBox alignment="CENTER_LEFT" spacing="10">
                                                             <Button text="Limpiar" onAction="#handleClear" styleClass="secondary-button"/>
                                                             <Region HBox.hgrow="ALWAYS"/>
-                                                            <Button text="Firmar y enviar orden" disable="true" styleClass="primary-button"/>
+                                                            <Button text="Firmar y enviar orden" onAction="#handleRegister" styleClass="primary-button"/>
                                                         </HBox>
                                                         <Label text="El envío de órdenes se habilitará al integrar la firma y persistencia." wrapText="true" styleClass="muted-text"/>
                                                     </children>

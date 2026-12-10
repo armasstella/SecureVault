@@ -13,7 +13,8 @@ public enum RequestType
     LIST_AUDIT_RECORDS(9),
     AUDIT_INTEGRITY(10),
     GET_ORDER_DETAIL(11),
-    SESSION_STATUS(12);
+    SESSION_STATUS(12),
+    SESSION_IDENTITY(13);
 
     private final int code;
 

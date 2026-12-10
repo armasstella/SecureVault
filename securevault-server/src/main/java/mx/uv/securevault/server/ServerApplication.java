@@ -26,6 +26,10 @@ import mx.uv.securevault.server.service.JwtTokenService;
 import mx.uv.securevault.server.service.MfaVerificationService;
 import mx.uv.securevault.server.service.PasswordVerificationService;
 import mx.uv.securevault.server.service.RequestDispatcher;
+import mx.uv.securevault.server.service.OrderRegistrationService;
+import mx.uv.securevault.dataaccess.repository.OrderRepository;
+import mx.uv.securevault.dataaccess.repository.AuditChainRepository;
+import mx.uv.securevault.security.encryption.OrderCipher;
 import mx.uv.securevault.server.service.SessionService;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
 import mx.uv.securevault.security.exceptions.CryptographyException;
@@ -54,7 +58,7 @@ public final class ServerApplication
         }
         else
         {
-            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto, almacén de confianza MySQL y almacén MFA/JWT.");
+            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto, almacén de confianza MySQL y almacén MFA/JWT/órdenes.");
         }
         if (!success)
         {
@@ -88,9 +92,15 @@ public final class ServerApplication
                             ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
                             SSLContext identity = reader.readServerContext(Paths.get(args[0]));
                             try (MfaSecretCipher secretCipher = MfaSecretCipher.read(console, Paths.get(args[4]));
-                                 JwtTokenService tokens = JwtTokenService.read(console, Paths.get(args[4])))
+                                 JwtTokenService tokens = JwtTokenService.read(console, Paths.get(args[4]));
+                                 OrderCipher orderCipher = OrderCipher.read(console, Paths.get(args[4])))
                             {
-                                RequestDispatcher dispatcher = createDispatcher(database, secretCipher, tokens);
+                                OrderRepository repository = new OrderRepository(database, new AuditChainRepository());
+                                OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher);
+                                PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
+                                MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
+                                SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
+                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders);
                                 ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
                                 ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
                                 TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
@@ -98,7 +108,7 @@ public final class ServerApplication
                             }
                             catch (CryptographyException exception)
                             {
-                                LOGGER.severe("No fue posible preparar las llaves de autenticación.");
+                                LOGGER.severe("No fue posible preparar las llaves de protección del servidor.");
                             }
                         }
                     }
@@ -122,16 +132,6 @@ public final class ServerApplication
         }
 
         return success;
-    }
-
-    private RequestDispatcher createDispatcher(MySqlConnectionFactory database, MfaSecretCipher secretCipher,
-                                               JwtTokenService tokens)
-    {
-        PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
-        MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
-        SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
-        RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions);
-        return dispatcher;
     }
 
     private boolean listen(SSLContext identity, InetSocketAddress address, TlsConnectionListener service)

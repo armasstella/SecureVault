@@ -9,6 +9,7 @@ import mx.uv.securevault.contracts.protocol.ProtocolMessage;
 import mx.uv.securevault.contracts.protocol.RequestType;
 import mx.uv.securevault.contracts.protocol.ResultCode;
 import mx.uv.securevault.domain.authentication.Role;
+import mx.uv.securevault.domain.order.OrderDetails;
 import mx.uv.securevault.domain.primitives.ReadOnceSecret;
 import mx.uv.securevault.domain.primitives.Username;
 
@@ -16,6 +17,7 @@ public final class AuthenticationService
 {
     private static final Logger LOGGER = Logger.getLogger(AuthenticationService.class.getName());
     private final SecureClient client;
+    private final OrderRegistrationService orders;
     private byte[] challenge;
     private String token;
     private Role role;
@@ -23,6 +25,7 @@ public final class AuthenticationService
     public AuthenticationService(SecureClient client)
     {
         this.client = client;
+        this.orders = new OrderRegistrationService(client);
     }
 
     public synchronized ResultCode login(String username, ReadOnceSecret password)
@@ -84,6 +87,32 @@ public final class AuthenticationService
             {
                 discardLocalSession();
             }
+        }
+        return status;
+    }
+
+    public synchronized ResultCode registerOrder(OrderDetails details, OrderFiles files)
+    {
+        ResultCode status = ResultCode.INVALID_TOKEN;
+        try (OrderFiles selected = files)
+        {
+            if (token != null)
+            {
+                status = ResultCode.FORBIDDEN;
+                if (role == Role.OPERATOR)
+                {
+                    status = orders.register(token, details, selected);
+                }
+            }
+            if (status == ResultCode.INVALID_TOKEN)
+            {
+                discardLocalSession();
+            }
+        }
+        catch (SecurityException exception)
+        {
+            LOGGER.warning("No se permitió completar el registro de la orden.");
+            status = ResultCode.INTERNAL_ERROR;
         }
         return status;
     }
