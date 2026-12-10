@@ -6,8 +6,6 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.security.KeyStore;
-import java.security.PrivateKey;
 import java.security.ProviderException;
 import java.util.Arrays;
 import java.util.logging.Logger;
@@ -22,20 +20,16 @@ import mx.uv.securevault.domain.order.OrderSubmissionCodec;
 import mx.uv.securevault.domain.primitives.OrderId;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.integrity.Sha256Hasher;
-import mx.uv.securevault.security.signature.RsaDigitalSignature;
-import mx.uv.securevault.security.tls.KeyStoreLoader;
 
 public final class OrderRegistrationService
 {
     private static final String SIGNING_ALIAS = "operator-signing";
-    private static final int MAX_STORE_BYTES = 64 * 1024;
     private static final Logger LOGGER = Logger.getLogger(OrderRegistrationService.class.getName());
     private final SecureClient client;
     private final OrderSignatureEncoder encoder = new OrderSignatureEncoder();
     private final OrderSubmissionCodec codec = new OrderSubmissionCodec();
     private final Sha256Hasher hasher = new Sha256Hasher();
-    private final RsaDigitalSignature signatures = new RsaDigitalSignature();
-    private final KeyStoreLoader keyStoreLoader = new KeyStoreLoader();
+    private final LocalOrderSigner signer = new LocalOrderSigner(SIGNING_ALIAS);
 
     public OrderRegistrationService(SecureClient client)
     {
@@ -102,7 +96,7 @@ public final class OrderRegistrationService
                 if (order != null)
                 {
                     canonical = encoder.encode(order);
-                    signature = sign(canonical, files);
+                    signature = signer.sign(canonical, files.getSigningStore(), files.readPassword());
                     payload = codec.encode(order, document, signature);
                 }
             }
@@ -162,40 +156,6 @@ public final class OrderRegistrationService
             }
         }
         return document;
-    }
-
-    private byte[] sign(byte[] canonical, OrderFiles files)
-    {
-        byte[] signature = null;
-        char[] password = files.readPassword();
-        try
-        {
-            Path path = files.getSigningStore();
-            if (password.length > 0 && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-                && Files.size(path) <= MAX_STORE_BYTES)
-            {
-                KeyStore store = keyStoreLoader.load(path, password);
-                PrivateKey privateKey = keyStoreLoader.loadPrivateKey(store, SIGNING_ALIAS, password);
-                signature = signatures.sign(canonical, privateKey).orElse(null);
-            }
-        }
-        catch (CryptographyException exception)
-        {
-            signature = null;
-        }
-        catch (IOException exception)
-        {
-            LOGGER.warning("No fue posible acceder al almacén de firma.");
-        }
-        catch (SecurityException exception)
-        {
-            LOGGER.warning("No se permitió acceder al almacén de firma.");
-        }
-        finally
-        {
-            Arrays.fill(password, '\0');
-        }
-        return signature;
     }
 
     private ResultCode sendOrder(String token, byte[] payload)

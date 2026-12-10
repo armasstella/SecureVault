@@ -27,6 +27,8 @@ import mx.uv.securevault.server.service.MfaVerificationService;
 import mx.uv.securevault.server.service.PasswordVerificationService;
 import mx.uv.securevault.server.service.RequestDispatcher;
 import mx.uv.securevault.server.service.OrderRegistrationService;
+import mx.uv.securevault.server.service.OrderAuthorizationService;
+import mx.uv.securevault.server.service.OrderIntegrityVerifier;
 import mx.uv.securevault.dataaccess.repository.OrderRepository;
 import mx.uv.securevault.dataaccess.repository.AuditChainRepository;
 import mx.uv.securevault.security.encryption.OrderCipher;
@@ -96,11 +98,13 @@ public final class ServerApplication
                                  OrderCipher orderCipher = OrderCipher.read(console, Paths.get(args[4])))
                             {
                                 OrderRepository repository = new OrderRepository(database, new AuditChainRepository());
-                                OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher);
+                                OrderIntegrityVerifier integrity = new OrderIntegrityVerifier(repository, orderCipher);
+                                OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher, integrity);
                                 PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
                                 MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
                                 SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
-                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders);
+                                OrderAuthorizationService authorizations = new OrderAuthorizationService(repository, integrity, mfa);
+                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations);
                                 ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
                                 ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
                                 TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());

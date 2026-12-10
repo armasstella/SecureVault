@@ -15,6 +15,18 @@ public final class OrderSubmission implements AutoCloseable
         this.signature = signature;
     }
 
+    public static OrderSubmission create(Order order, byte[] document, byte[] signature)
+    {
+        OrderSubmission submission = null;
+        if (order != null && new OrderSubmissionCodec().isPdf(document) && signature != null
+            && signature.length == OrderSubmissionCodec.SIGNATURE_BYTES)
+        {
+            submission = new OrderSubmission(order, Arrays.copyOf(document, document.length),
+                Arrays.copyOf(signature, signature.length));
+        }
+        return submission;
+    }
+
     public Order getOrder()
     {
         return order;

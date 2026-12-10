@@ -2,6 +2,10 @@ package mx.uv.securevault.client.service;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
+import mx.uv.securevault.domain.primitives.OrderId;
+import mx.uv.securevault.domain.order.OrderSubmission;
+import mx.uv.securevault.domain.order.OrderStatus;
 import java.util.logging.Logger;
 import mx.uv.securevault.client.communication.SecureClient;
 import mx.uv.securevault.contracts.protocol.AuthenticationProtocol;
@@ -18,6 +22,7 @@ public final class AuthenticationService
     private static final Logger LOGGER = Logger.getLogger(AuthenticationService.class.getName());
     private final SecureClient client;
     private final OrderRegistrationService orders;
+    private final OrderAuthorizationService authorizations;
     private byte[] challenge;
     private String token;
     private Role role;
@@ -26,6 +31,7 @@ public final class AuthenticationService
     {
         this.client = client;
         this.orders = new OrderRegistrationService(client);
+        this.authorizations = new OrderAuthorizationService(client);
     }
 
     public synchronized ResultCode login(String username, ReadOnceSecret password)
@@ -117,6 +123,68 @@ public final class AuthenticationService
         return status;
     }
 
+    public synchronized ResultCode listPendingOrders()
+    {
+        ResultCode status = authorizerStatus();
+        if (status == ResultCode.SUCCESS)
+        {
+            status = authorizations.list(token);
+        }
+        handleInvalidSession(status);
+        return status;
+    }
+
+    public synchronized ResultCode reviewOrder(OrderId id)
+    {
+        ResultCode status = authorizerStatus();
+        if (status == ResultCode.SUCCESS && id != null)
+        {
+            status = authorizations.review(token, id);
+        }
+        else if (status == ResultCode.SUCCESS)
+        {
+            status = ResultCode.INVALID_REQUEST;
+        }
+        handleInvalidSession(status);
+        return status;
+    }
+
+    public synchronized ResultCode decideOrder(OrderStatus choice, DecisionCredentials credentials)
+    {
+        ResultCode status = authorizerStatus();
+        try (DecisionCredentials submitted = credentials)
+        {
+            if (status == ResultCode.SUCCESS)
+            {
+                status = authorizations.decide(token, choice, submitted);
+            }
+        }
+        catch (SecurityException exception)
+        {
+            LOGGER.warning("No se permitió completar la decisión de la orden.");
+            status = ResultCode.INTERNAL_ERROR;
+        }
+        handleInvalidSession(status);
+        return status;
+    }
+
+    public synchronized List<OrderId> getPendingOrders()
+    {
+        List<OrderId> pending = authorizations.getPendingOrders();
+        return pending;
+    }
+
+    public synchronized OrderSubmission getReviewedOrder()
+    {
+        OrderSubmission order = authorizations.getReviewedOrder();
+        return order;
+    }
+
+    public synchronized void clearReviewedOrder()
+    {
+        authorizations.clearReview();
+    }
+
     public synchronized ResultCode logout()
     {
         ResultCode status = ResultCode.INVALID_TOKEN;
@@ -158,6 +226,29 @@ public final class AuthenticationService
         clearChallenge();
         token = null;
         role = null;
+        authorizations.clear();
+    }
+
+    private ResultCode authorizerStatus()
+    {
+        ResultCode status = ResultCode.INVALID_TOKEN;
+        if (token != null)
+        {
+            status = ResultCode.FORBIDDEN;
+            if (role == Role.AUTHORIZER)
+            {
+                status = ResultCode.SUCCESS;
+            }
+        }
+        return status;
+    }
+
+    private void handleInvalidSession(ResultCode status)
+    {
+        if (status == ResultCode.INVALID_TOKEN)
+        {
+            discardLocalSession();
+        }
     }
 
     private ResultCode readChallenge(ProtocolMessage<ResultCode> reply)

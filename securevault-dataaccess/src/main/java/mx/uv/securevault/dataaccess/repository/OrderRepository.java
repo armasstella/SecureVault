@@ -1,6 +1,14 @@
 package mx.uv.securevault.dataaccess.repository;
 
 import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import mx.uv.securevault.dataaccess.model.StoredOrder;
+import mx.uv.securevault.domain.order.OrderStatus;
+import mx.uv.securevault.domain.order.OrderDecision;
+import mx.uv.securevault.domain.order.SignedDecision;
+import mx.uv.securevault.domain.primitives.OrderId;
+import mx.uv.securevault.dataaccess.model.EncryptedOrder;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -22,6 +30,19 @@ public final class OrderRepository
     private static final int DUPLICATE_KEY = 1062;
     private static final String FIND_KEY = "SELECT signing_public_key, signing_key_fingerprint FROM users "
         + "WHERE id = ? AND role_code = ? AND active = TRUE";
+    private static final String FIND_HISTORICAL_KEY = "SELECT signing_public_key, signing_key_fingerprint FROM users "
+        + "WHERE id = ? AND role_code = ?";
+    private static final String LIST_PENDING = "SELECT id FROM orders WHERE status = ? AND operator_id <> ? "
+        + "ORDER BY created_at_ms, id LIMIT ?";
+    private static final String FIND_PENDING = "SELECT id, operator_id, created_at_ms, format_version, encrypted_data, "
+        + "encrypted_document, document_hash, operator_signature, operator_key_fingerprint "
+        + "FROM orders WHERE id = ? AND status = ?";
+    private static final String UPDATE_DECISION = "UPDATE orders SET status = ?, authorizer_id = ?, decided_at_ms = ?, "
+        + "authorizer_signature = ?, authorizer_key_fingerprint = ? WHERE id = ? AND status = ? "
+        + "AND operator_id <> ? AND operator_id = ? AND created_at_ms = ? AND format_version = ? "
+        + "AND encrypted_data = ? AND encrypted_document = ? AND document_hash = ? "
+        + "AND operator_signature = ? AND operator_key_fingerprint = ? "
+        + "AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role_code = ? AND active = TRUE AND signing_key_fingerprint = ?)";
     private static final String INSERT_ORDER = "INSERT INTO orders (id, operator_id, created_at_ms, format_version, "
         + "encrypted_data, encrypted_document, document_hash, operator_signature, operator_key_fingerprint) "
         + "SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND role_code = ? "
@@ -38,21 +59,13 @@ public final class OrderRepository
 
     public SigningKey findSigningKey(UserIdentity identity) throws PersistenceException
     {
-        SigningKey key = null;
-        try (Connection connection = connectionFactory.open();
-             PreparedStatement statement = connection.prepareStatement(FIND_KEY);
-             ResultSet rows = queryKey(statement, identity))
-        {
-            if (rows.next())
-            {
-                key = SigningKey.create(rows.getBytes("signing_public_key"), rows.getBytes("signing_key_fingerprint"));
-            }
-        }
-        catch (SQLException exception)
-        {
-            LOGGER.severe("No fue posible consultar la llave pública registrada. Tipo: " + exception.getClass().getSimpleName());
-            throw new PersistenceException("No fue posible consultar la llave pública.", exception);
-        }
+        SigningKey key = findKey(identity, FIND_KEY);
+        return key;
+    }
+
+    public SigningKey findHistoricalSigningKey(UserIdentity identity) throws PersistenceException
+    {
+        SigningKey key = findKey(identity, FIND_HISTORICAL_KEY);
         return key;
     }
 
@@ -70,6 +83,211 @@ public final class OrderRepository
             throw new PersistenceException("No fue posible registrar la orden.", exception);
         }
         return registration;
+    }
+
+    public List<byte[]> listPending(long authorizerId, int maximum) throws PersistenceException
+    {
+        List<byte[]> ids = new ArrayList<byte[]>();
+        try (Connection connection = connectionFactory.open();
+             PreparedStatement statement = connection.prepareStatement(LIST_PENDING))
+        {
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            statement.setString(1, OrderStatus.PENDING.name());
+            statement.setLong(2, authorizerId);
+            statement.setInt(3, maximum);
+            readPendingIds(statement, ids);
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible consultar las órdenes pendientes. Tipo: " + exception.getClass().getSimpleName());
+            throw new PersistenceException("No fue posible consultar las órdenes pendientes.", exception);
+        }
+        return ids;
+    }
+
+    public StoredOrder findPending(OrderId id) throws PersistenceException
+    {
+        StoredOrder order = null;
+        try (Connection connection = connectionFactory.open();
+             PreparedStatement statement = connection.prepareStatement(FIND_PENDING))
+        {
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            statement.setBytes(1, id.toBytes());
+            statement.setString(2, OrderStatus.PENDING.name());
+            order = readPendingOrder(statement, id);
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible consultar el detalle de la orden. Tipo: " + exception.getClass().getSimpleName());
+            throw new PersistenceException("No fue posible consultar la orden.", exception);
+        }
+        return order;
+    }
+
+    public Registration decide(StoredOrder original, SignedDecision signedDecision) throws PersistenceException
+    {
+        Registration registration;
+        try (Connection connection = connectionFactory.open())
+        {
+            connection.setAutoCommit(false);
+            registration = decideTransaction(connection, original, signedDecision);
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible utilizar la conexión para registrar la decisión. Tipo: " + exception.getClass().getSimpleName());
+            throw new PersistenceException("No fue posible registrar la decisión.", exception);
+        }
+        return registration;
+    }
+
+    private SigningKey findKey(UserIdentity identity, String query) throws PersistenceException
+    {
+        SigningKey key = null;
+        try (Connection connection = connectionFactory.open();
+             PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rows = queryKey(statement, identity))
+        {
+            if (rows.next())
+            {
+                key = SigningKey.create(rows.getBytes("signing_public_key"), rows.getBytes("signing_key_fingerprint"));
+            }
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible consultar la llave pública registrada. Tipo: " + exception.getClass().getSimpleName());
+            throw new PersistenceException("No fue posible consultar la llave pública.", exception);
+        }
+        return key;
+    }
+
+    private void readPendingIds(PreparedStatement statement, List<byte[]> ids) throws PersistenceException
+    {
+        try (ResultSet rows = statement.executeQuery())
+        {
+            while (rows.next())
+            {
+                ids.add(rows.getBytes("id"));
+            }
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible leer los identificadores de las órdenes pendientes.");
+            throw new PersistenceException("No fue posible consultar las órdenes pendientes.", exception);
+        }
+    }
+
+    private StoredOrder readPendingOrder(PreparedStatement statement, OrderId id) throws PersistenceException
+    {
+        StoredOrder order = null;
+        try (ResultSet rows = statement.executeQuery())
+        {
+            if (rows.next())
+            {
+                StoredOrder.Metadata metadata = new StoredOrder.Metadata(rows.getLong("operator_id"),
+                    rows.getLong("created_at_ms"), rows.getInt("format_version"));
+                StoredOrder.Proof proof = new StoredOrder.Proof(rows.getBytes("document_hash"),
+                    rows.getBytes("operator_signature"), rows.getBytes("operator_key_fingerprint"));
+                StoredOrder.Content content = new StoredOrder.Content(rows.getBytes("encrypted_data"),
+                    rows.getBytes("encrypted_document"), proof);
+                order = new StoredOrder(id, metadata, content);
+            }
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible leer los datos de la orden almacenada.");
+            throw new PersistenceException("No fue posible consultar la orden.", exception);
+        }
+        return order;
+    }
+
+    private Registration decideTransaction(Connection connection, StoredOrder original, SignedDecision signedDecision)
+    {
+        Registration registration = Registration.ERROR;
+        try
+        {
+            registration = updateDecision(connection, original, signedDecision);
+            if (registration == Registration.STORED)
+            {
+                if (audit.appendDecision(connection, original.getId(), signedDecision.getDecision()))
+                {
+                    connection.commit();
+                }
+                else
+                {
+                    connection.rollback();
+                    registration = Registration.ERROR;
+                }
+            }
+            else
+            {
+                connection.rollback();
+            }
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible completar la transacción de decisión. Tipo: " + exception.getClass().getSimpleName());
+            rollback(connection);
+            registration = Registration.ERROR;
+        }
+        catch (PersistenceException exception)
+        {
+            rollback(connection);
+            registration = Registration.ERROR;
+        }
+        catch (CryptographyException exception)
+        {
+            rollback(connection);
+            registration = Registration.ERROR;
+        }
+        return registration;
+    }
+
+    private Registration updateDecision(Connection connection, StoredOrder original, SignedDecision signedDecision)
+        throws PersistenceException
+    {
+        Registration registration = Registration.CONFLICT;
+        try (PreparedStatement statement = connection.prepareStatement(UPDATE_DECISION))
+        {
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            OrderDecision decision = signedDecision.getDecision();
+            statement.setString(1, decision.getStatus().name());
+            statement.setLong(2, decision.getAuthorizerId());
+            statement.setLong(3, decision.getDecidedAtMs());
+            statement.setBytes(4, signedDecision.getSignature());
+            statement.setBytes(5, signedDecision.getKeyFingerprint());
+            bindOriginal(statement, original, decision.getAuthorizerId());
+            statement.setLong(17, decision.getAuthorizerId());
+            statement.setString(18, Role.AUTHORIZER.name());
+            statement.setBytes(19, signedDecision.getKeyFingerprint());
+            if (statement.executeUpdate() == 1)
+            {
+                registration = Registration.STORED;
+            }
+        }
+        catch (SQLException exception)
+        {
+            LOGGER.severe("No fue posible actualizar la decisión de la orden. Tipo: " + exception.getClass().getSimpleName());
+            throw new PersistenceException("No fue posible registrar la decisión.", exception);
+        }
+        return registration;
+    }
+
+    private void bindOriginal(PreparedStatement statement, StoredOrder original, long authorizerId) throws SQLException
+    {
+        StoredOrder.Metadata metadata = original.getMetadata();
+        StoredOrder.Content content = original.getContent();
+        StoredOrder.Proof proof = content.getProof();
+        statement.setBytes(6, original.getId().toBytes());
+        statement.setString(7, OrderStatus.PENDING.name());
+        statement.setLong(8, authorizerId);
+        statement.setLong(9, metadata.getOperatorId());
+        statement.setLong(10, metadata.getCreatedAtMs());
+        statement.setInt(11, metadata.getFormatVersion());
+        statement.setBytes(12, content.getEncryptedOrderData());
+        statement.setBytes(13, content.getEncryptedDocument());
+        statement.setBytes(14, proof.getDocumentHash());
+        statement.setBytes(15, proof.getOperatorSignature());
+        statement.setBytes(16, proof.getOperatorKeyFingerprint());
     }
 
     private ResultSet queryKey(PreparedStatement statement, UserIdentity identity) throws SQLException
@@ -134,7 +352,7 @@ public final class OrderRepository
             statement.setBytes(1, order.getId().toBytes());
             statement.setLong(2, order.getCreatedAtMs());
             statement.setInt(3, OrderSignatureEncoder.FORMAT_VERSION);
-            statement.setBytes(4, encrypted.getEncryptedData());
+            statement.setBytes(4, encrypted.getEncryptedOrderData());
             statement.setBytes(5, encrypted.getEncryptedDocument());
             statement.setBytes(6, order.getDocumentHash());
             statement.setBytes(7, signed.getSignature());

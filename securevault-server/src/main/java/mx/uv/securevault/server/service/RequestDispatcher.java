@@ -16,6 +16,7 @@ import mx.uv.securevault.domain.authentication.Role;
 import mx.uv.securevault.domain.authentication.UserIdentity;
 import mx.uv.securevault.domain.exceptions.PersistenceException;
 import mx.uv.securevault.domain.primitives.ReadOnceSecret;
+import mx.uv.securevault.domain.primitives.OrderId;
 import mx.uv.securevault.domain.primitives.Username;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 
@@ -29,14 +30,16 @@ public final class RequestDispatcher
     private final MfaVerificationService mfa;
     private final SessionService sessions;
     private final OrderRegistrationService orders;
+    private final OrderAuthorizationService authorizations;
 
     public RequestDispatcher(PasswordVerificationService passwords, MfaVerificationService mfa,
-                             SessionService sessions, OrderRegistrationService orders)
+                             SessionService sessions, OrderRegistrationService orders, OrderAuthorizationService authorizations)
     {
         this.passwords = passwords;
         this.mfa = mfa;
         this.sessions = sessions;
         this.orders = orders;
+        this.authorizations = authorizations;
     }
 
     public byte[] dispatch(byte[] request)
@@ -226,9 +229,36 @@ public final class RequestDispatcher
             ResultCode status = orders.register(identity, payload, Short.BYTES + token.length());
             reply = response(status);
         }
+        else if (identity.getRole() == Role.AUTHORIZER)
+        {
+            reply = authorizationRequest(type, identity, ByteBuffer.wrap(payload, Short.BYTES + token.length(),
+                payload.length - Short.BYTES - token.length()).slice());
+        }
         else
         {
             reply = response(ResultCode.NOT_IMPLEMENTED);
+        }
+        return reply;
+    }
+
+    private byte[] authorizationRequest(RequestType type, UserIdentity identity, ByteBuffer body)
+        throws PersistenceException, CryptographyException
+    {
+        byte[] reply = response(ResultCode.INVALID_REQUEST);
+        if (type == RequestType.LIST_PENDING_ORDERS && !body.hasRemaining())
+        {
+            reply = authorizations.list(identity);
+        }
+        else if (type == RequestType.GET_ORDER_DETAIL && body.remaining() == OrderId.BYTE_LENGTH)
+        {
+            byte[] id = new byte[OrderId.BYTE_LENGTH];
+            body.get(id);
+            reply = authorizations.detail(identity, OrderId.fromBytes(id));
+        }
+        else if (type == RequestType.DECIDE_ORDER)
+        {
+            ResultCode status = authorizations.decide(identity, body.array(), body.arrayOffset());
+            reply = response(status);
         }
         return reply;
     }
@@ -272,7 +302,7 @@ public final class RequestDispatcher
         else if (role == Role.AUTHORIZER)
         {
             allowed = type == RequestType.LIST_PENDING_ORDERS || type == RequestType.GET_ORDER_DETAIL
-                || type == RequestType.REQUEST_AUTHORIZATION_MFA || type == RequestType.DECIDE_ORDER;
+                || type == RequestType.DECIDE_ORDER;
         }
         else if (role == Role.AUDITOR)
         {

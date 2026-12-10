@@ -1,6 +1,11 @@
 package mx.uv.securevault.client.presentation;
 
 import java.io.IOException;
+import java.util.List;
+import mx.uv.securevault.client.service.DecisionCredentials;
+import mx.uv.securevault.domain.order.OrderStatus;
+import mx.uv.securevault.domain.order.OrderSubmission;
+import mx.uv.securevault.domain.primitives.OrderId;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -128,6 +133,59 @@ public final class ViewNavigator
         else
         {
             execute(() -> authentication.registerOrder(details, files), completion);
+        }
+    }
+
+    public void listPendingOrders(Consumer<ResultCode> completion)
+    {
+        execute(authentication::listPendingOrders, completion);
+    }
+
+    public void reviewOrder(OrderId id, Consumer<ResultCode> completion)
+    {
+        execute(() -> authentication.reviewOrder(id), completion);
+    }
+
+    public void decideOrder(OrderStatus choice, DecisionCredentials credentials, Consumer<ResultCode> completion)
+    {
+        if (busy.get() || workspace == null)
+        {
+            credentials.close();
+            completion.accept(ResultCode.INVALID_REQUEST);
+        }
+        else
+        {
+            execute(() -> authentication.decideOrder(choice, credentials), completion);
+        }
+    }
+
+    public List<OrderId> getPendingOrders()
+    {
+        List<OrderId> orders = authentication.getPendingOrders();
+        return orders;
+    }
+
+    public OrderSubmission getReviewedOrder()
+    {
+        OrderSubmission reviewed = authentication.getReviewedOrder();
+        return reviewed;
+    }
+
+    public void clearReviewedOrder()
+    {
+        authentication.clearReviewedOrder();
+    }
+
+    public void suspendSessionChecks()
+    {
+        sessionCheck.stop();
+    }
+
+    public void resumeSessionChecks()
+    {
+        if (workspace != null)
+        {
+            sessionCheck.playFromStart();
         }
     }
 

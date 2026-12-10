@@ -1,4 +1,4 @@
-package mx.uv.securevault.dataaccess.repository;
+package mx.uv.securevault.dataaccess.model;
 
 import java.util.Arrays;
 import mx.uv.securevault.domain.order.SignedOrder;
@@ -6,13 +6,13 @@ import mx.uv.securevault.domain.order.SignedOrder;
 public final class EncryptedOrder
 {
     private final SignedOrder signedOrder;
-    private final byte[] encryptedData;
+    private final byte[] encryptedOrderData;
     private final byte[] encryptedDocument;
 
-    public EncryptedOrder(SignedOrder signedOrder, byte[] encryptedData, byte[] encryptedDocument)
+    public EncryptedOrder(SignedOrder signedOrder, byte[] encryptedOrderData, byte[] encryptedDocument)
     {
         this.signedOrder = signedOrder;
-        this.encryptedData = Arrays.copyOf(encryptedData, encryptedData.length);
+        this.encryptedOrderData = Arrays.copyOf(encryptedOrderData, encryptedOrderData.length);
         this.encryptedDocument = Arrays.copyOf(encryptedDocument, encryptedDocument.length);
     }
 
@@ -21,10 +21,10 @@ public final class EncryptedOrder
         return signedOrder;
     }
 
-    public byte[] getEncryptedData()
+    public byte[] getEncryptedOrderData()
     {
-        byte[] data = Arrays.copyOf(encryptedData, encryptedData.length);
-        return data;
+        byte[] orderData = Arrays.copyOf(encryptedOrderData, encryptedOrderData.length);
+        return orderData;
     }
 
     public byte[] getEncryptedDocument()

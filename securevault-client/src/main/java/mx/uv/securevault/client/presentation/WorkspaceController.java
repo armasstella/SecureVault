@@ -7,6 +7,13 @@ import java.nio.file.LinkOption;
 import java.util.Locale;
 import java.util.logging.Logger;
 import javafx.animation.PauseTransition;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
+import mx.uv.securevault.client.service.DecisionCredentials;
+import mx.uv.securevault.domain.order.OrderStatus;
+import mx.uv.securevault.domain.order.OrderSubmission;
+import mx.uv.securevault.domain.primitives.OrderId;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -58,6 +65,10 @@ public final class WorkspaceController
     @FXML private Label signingLabel;
     @FXML private VBox documentDropArea;
     @FXML private Button removeDocumentButton;
+    @FXML private TableView<OrderId> pendingOrdersTable;
+    @FXML private TableColumn<OrderId, String> pendingIdColumn;
+    @FXML private TableColumn<OrderId, String> pendingStatusColumn;
+    @FXML private Button reviewButton;
 
     public WorkspaceController(ViewNavigator navigator, Role role, String username)
     {
@@ -75,11 +86,16 @@ public final class WorkspaceController
         setPane(authorizerPane, role == Role.AUTHORIZER);
         setPane(auditorPane, role == Role.AUDITOR);
         operatorPane.disableProperty().bind(navigator.busyProperty());
+        authorizerPane.disableProperty().bind(navigator.busyProperty());
         removeDocumentButton.setDisable(true);
         messageTimeout.setOnFinished(event -> clearMessage());
         if (role == Role.OPERATOR)
         {
             configureOrderFields();
+        }
+        else if (role == Role.AUTHORIZER)
+        {
+            configurePendingOrders();
         }
     }
 
@@ -101,6 +117,187 @@ public final class WorkspaceController
         messageTimeout.stop();
         messageLabel.getStyleClass().remove(ERROR_STYLE);
         messageLabel.setText("");
+    }
+
+    private void configurePendingOrders()
+    {
+        pendingIdColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().getValue().toString()));
+        pendingStatusColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper("Pendiente de revisión"));
+        reviewButton.disableProperty().bind(pendingOrdersTable.getSelectionModel().selectedItemProperty().isNull());
+    }
+
+    @FXML
+    private void handleRefreshOrders()
+    {
+        pendingOrdersTable.getItems().clear();
+        showMessage("Consultando órdenes pendientes…");
+        navigator.listPendingOrders(this::finishRefreshOrders);
+    }
+
+    private void finishRefreshOrders(ResultCode status)
+    {
+        if (status == ResultCode.SUCCESS)
+        {
+            pendingOrdersTable.getItems().setAll(navigator.getPendingOrders());
+            showMessage("Órdenes pendientes consultadas. Selecciona una para verificar su detalle.");
+        }
+        else
+        {
+            showAuthorizationError(status);
+        }
+    }
+
+    @FXML
+    private void handleReviewOrder()
+    {
+        OrderId id = pendingOrdersTable.getSelectionModel().getSelectedItem();
+        if (id != null)
+        {
+            showMessage("Verificando la orden y el documento…");
+            navigator.reviewOrder(id, this::finishReviewOrder);
+        }
+    }
+
+    private void finishReviewOrder(ResultCode status)
+    {
+        if (status == ResultCode.SUCCESS)
+        {
+            OrderSubmission reviewed = navigator.getReviewedOrder();
+            if (reviewed != null)
+            {
+                reviewDecision(reviewed);
+            }
+        }
+        else
+        {
+            showAuthorizationError(status);
+        }
+    }
+
+    private void reviewDecision(OrderSubmission reviewed)
+    {
+        OrderStatus choice = null;
+        DecisionCredentials credentials = null;
+        navigator.suspendSessionChecks();
+        try
+        {
+            choice = new OrderReviewDialog().show(usernameLabel.getScene().getWindow(), reviewed);
+            if (choice != null)
+            {
+                credentials = requestDecisionCredentials();
+            }
+        }
+        catch (SecurityException exception)
+        {
+            LOGGER.warning("No se permitió preparar la decisión de la orden.");
+            showError("No fue posible preparar la decisión.");
+        }
+        finally
+        {
+            navigator.resumeSessionChecks();
+        }
+        if (credentials != null)
+        {
+            showMessage("Firmando y registrando decisión…");
+            navigator.decideOrder(choice, credentials, this::finishDecision);
+        }
+        else
+        {
+            navigator.clearReviewedOrder();
+        }
+    }
+
+    private DecisionCredentials requestDecisionCredentials()
+    {
+        DecisionCredentials credentials = null;
+        ReadOnceSecret password = null;
+        ReadOnceSecret code = null;
+        try
+        {
+            File store = chooseSigningStore();
+            if (store != null)
+            {
+                password = requestSigningPassword();
+                if (password != null)
+                {
+                    code = new MfaCodeDialog().show(usernameLabel.getScene().getWindow());
+                    if (code != null)
+                    {
+                        credentials = new DecisionCredentials(store.toPath(), password, code);
+                    }
+                }
+            }
+        }
+        catch (SecurityException exception)
+        {
+            LOGGER.warning("No se permitió acceder a las credenciales de firma.");
+            showError("No fue posible preparar las credenciales de firma.");
+        }
+        finally
+        {
+            if (credentials == null)
+            {
+                if (password != null)
+                {
+                    password.close();
+                }
+                if (code != null)
+                {
+                    code.close();
+                }
+            }
+        }
+        return credentials;
+    }
+
+    private void finishDecision(ResultCode status)
+    {
+        navigator.clearReviewedOrder();
+        if (status == ResultCode.SUCCESS)
+        {
+            pendingOrdersTable.getItems().remove(pendingOrdersTable.getSelectionModel().getSelectedItem());
+            showMessage("Decisión registrada correctamente.");
+        }
+        else
+        {
+            showAuthorizationError(status);
+        }
+    }
+
+    private void showAuthorizationError(ResultCode status)
+    {
+        if (status == ResultCode.INVALID_TOKEN)
+        {
+            navigator.showLogin("La sesión terminó. Inicia sesión nuevamente.");
+        }
+        else if (status == ResultCode.INTEGRITY_REJECTED)
+        {
+            showError("No se pudo comprobar la integridad de la orden o su firma. No se registró ninguna decisión.");
+        }
+        else if (status == ResultCode.AUTHENTICATION_FAILED)
+        {
+            showError("El código de verificación es incorrecto, ha caducado o ya se utilizó. Revisa la orden nuevamente.");
+        }
+        else if (status == ResultCode.RATE_LIMITED)
+        {
+            showError("Demasiados intentos. Espera un minuto antes de volver a intentarlo.");
+        }
+        else if (status == ResultCode.NOT_FOUND || status == ResultCode.CONFLICT)
+        {
+            showError("La orden ya no está pendiente o fue modificada. Actualiza la lista.");
+        }
+        else if (status == ResultCode.FORBIDDEN)
+        {
+            showError("No tienes permiso para realizar esta operación.");
+        }
+        else if (status == ResultCode.INVALID_REQUEST)
+        {
+            showError("Revisa la llave de firma y sus datos antes de volver a intentarlo.");
+        }
+        else
+        {
+            showError("No se pudo confirmar la operación. Actualiza las órdenes antes de volver a intentarlo.");
+        }
     }
 
     private void configureOrderFields()
@@ -224,23 +421,28 @@ public final class WorkspaceController
     @FXML
     private void handleSelectSigningStore()
     {
+        File selected = chooseSigningStore();
+        if (selected != null)
+        {
+            signingStore = selected;
+            signingLabel.setText(signingStore.getName());
+            showMessage("Archivo de firma seleccionado.");
+        }
+    }
+
+    private File chooseSigningStore()
+    {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Seleccionar almacén de firma digital");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Almacenes PKCS12", "*.p12", "*.P12"));
-        File selected = chooser.showOpenDialog(signingLabel.getScene().getWindow());
-        if (selected != null)
+        File selected = chooser.showOpenDialog(usernameLabel.getScene().getWindow());
+        if (selected != null && (!hasExtension(selected, SIGNING_EXTENSION)
+            || !Files.isRegularFile(selected.toPath(), LinkOption.NOFOLLOW_LINKS)))
         {
-            if (hasExtension(selected, SIGNING_EXTENSION) && Files.isRegularFile(selected.toPath(), LinkOption.NOFOLLOW_LINKS))
-            {
-                signingStore = selected;
-                signingLabel.setText(signingStore.getName());
-                showMessage("Archivo de firma seleccionado.");
-            }
-            else
-            {
-                showError("Selecciona un archivo PKCS12 válido para la firma.");
-            }
+            showError("Selecciona un archivo PKCS12 válido para la firma.");
+            selected = null;
         }
+        return selected;
     }
 
     @FXML
@@ -271,7 +473,7 @@ public final class WorkspaceController
     private ReadOnceSecret requestSigningPassword()
     {
         Dialog<ButtonType> dialog = new Dialog<ButtonType>();
-        dialog.initOwner(signingLabel.getScene().getWindow());
+        dialog.initOwner(usernameLabel.getScene().getWindow());
         dialog.setTitle("Firma digital");
         dialog.setHeaderText("Introduce la contraseña del almacén de firma");
         PasswordField field = new PasswordField();

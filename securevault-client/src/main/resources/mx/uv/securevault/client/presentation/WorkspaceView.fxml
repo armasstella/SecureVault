@@ -117,21 +117,18 @@
                                             <HBox alignment="CENTER_LEFT" spacing="12">
                                                 <Label text="Solicitudes por revisar" styleClass="section-heading"/>
                                                 <Region HBox.hgrow="ALWAYS"/>
-                                                <Button text="Actualizar" disable="true" styleClass="secondary-button"/>
-                                                <Button text="Ver detalle" disable="true" styleClass="primary-button"/>
+                                                <Button text="Actualizar" onAction="#handleRefreshOrders" styleClass="secondary-button"/>
+                                                <Button fx:id="reviewButton" text="Ver detalle" onAction="#handleReviewOrder" styleClass="primary-button"/>
                                             </HBox>
-                                            <TableView VBox.vgrow="ALWAYS" minHeight="250" prefHeight="390">
+                                            <TableView fx:id="pendingOrdersTable" VBox.vgrow="ALWAYS" minHeight="250" prefHeight="390">
                                                 <columnResizePolicy>
                                                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
                                                 </columnResizePolicy>
                                                 <columns>
-                                                    <TableColumn text="Identificador" prefWidth="180"/>
-                                                    <TableColumn text="Beneficiario" prefWidth="230"/>
-                                                    <TableColumn text="Monto" prefWidth="140"/>
-                                                    <TableColumn text="Fecha" prefWidth="160"/>
-                                                    <TableColumn text="Estado" prefWidth="125"/>
+                                                    <TableColumn fx:id="pendingIdColumn" text="Identificador" prefWidth="400"/>
+                                                    <TableColumn fx:id="pendingStatusColumn" text="Estado" prefWidth="240"/>
                                                 </columns>
-                                                <placeholder><Label text="Consulta de órdenes aún no habilitada." styleClass="muted-text"/></placeholder>
+                                                <placeholder><Label text="Pulsa Actualizar para consultar hasta 100 órdenes pendientes." styleClass="muted-text"/></placeholder>
                                             </TableView>
                                         </VBox>
                                     </children>
