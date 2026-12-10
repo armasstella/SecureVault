@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.UUID;
 import mx.uv.securevault.domain.order.OrderSignatureEncoder;
 import mx.uv.securevault.domain.order.Order;
+import mx.uv.securevault.domain.order.OrderDetails;
 import mx.uv.securevault.domain.primitives.Beneficiary;
 import mx.uv.securevault.domain.primitives.Money;
 import mx.uv.securevault.domain.primitives.OrderDescription;
@@ -65,14 +66,20 @@ final class OrderSignatureTest
         assertNotNull(signature);
         byte[] hash = order.getDocumentHash();
         byte[] differentHash = hasher.hash("Otro documento".getBytes(StandardCharsets.UTF_8)).orElse(null);
+        Order.Origin origin = Order.Origin.create(ID, 1, CREATED_AT);
+        OrderDetails details = OrderDetails.create(order.getAmount(),
+            order.getBeneficiary(), order.getDescription());
         Order[] altered = {
-            Order.create(OrderId.generate(), 1, CREATED_AT, order.getAmount(), order.getBeneficiary(), order.getDescription(), hash),
-            Order.create(ID, 2, CREATED_AT, order.getAmount(), order.getBeneficiary(), order.getDescription(), hash),
-            Order.create(ID, 1, CREATED_AT + 1, order.getAmount(), order.getBeneficiary(), order.getDescription(), hash),
-            Order.create(ID, 1, CREATED_AT, Money.create("112"), order.getBeneficiary(), order.getDescription(), hash),
-            Order.create(ID, 1, CREATED_AT, order.getAmount(), Beneficiary.create("Otra empresa"), order.getDescription(), hash),
-            Order.create(ID, 1, CREATED_AT, order.getAmount(), order.getBeneficiary(), OrderDescription.create("Otro motivo"), hash),
-            Order.create(ID, 1, CREATED_AT, order.getAmount(), order.getBeneficiary(), order.getDescription(), differentHash)
+            Order.create(Order.Origin.create(OrderId.generate(), 1, CREATED_AT), details, hash),
+            Order.create(Order.Origin.create(ID, 2, CREATED_AT), details, hash),
+            Order.create(Order.Origin.create(ID, 1, CREATED_AT + 1), details, hash),
+            Order.create(origin, OrderDetails.create(Money.create("112"),
+                order.getBeneficiary(), order.getDescription()), hash),
+            Order.create(origin, OrderDetails.create(order.getAmount(),
+                Beneficiary.create("Otra empresa"), order.getDescription()), hash),
+            Order.create(origin, OrderDetails.create(order.getAmount(),
+                order.getBeneficiary(), OrderDescription.create("Otro motivo")), hash),
+            Order.create(origin, details, differentHash)
         };
         for (Order changed : altered)
         {
@@ -84,8 +91,10 @@ final class OrderSignatureTest
     private Order originalOrder() throws CryptographyException
     {
         byte[] hash = hasher.hash("Documento sintético".getBytes(StandardCharsets.UTF_8)).orElse(null);
-        Order order = Order.create(ID, 1, CREATED_AT, Money.create("111"),
-            Beneficiary.create("Empresa"), OrderDescription.create("Pago"), hash);
+        Order.Origin origin = Order.Origin.create(ID, 1, CREATED_AT);
+        OrderDetails details = OrderDetails.create(Money.create("111"),
+            Beneficiary.create("Empresa"), OrderDescription.create("Pago"));
+        Order order = Order.create(origin, details, hash);
         return order;
     }
 }
