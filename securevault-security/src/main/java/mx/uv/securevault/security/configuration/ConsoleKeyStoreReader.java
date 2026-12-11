@@ -1,7 +1,6 @@
 package mx.uv.securevault.security.configuration;
 
 import java.io.Console;
-import java.io.IOError;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -21,12 +20,16 @@ public final class ConsoleKeyStoreReader
 {
     private static final int RSA_KEY_BITS = 2048;
     private static final int KEY_ENCIPHERMENT_INDEX = 2;
-    private static final String CONSOLE_ERROR = "No fue posible leer la contraseña desde la consola.";
     private static final Logger LOGGER = Logger.getLogger(ConsoleKeyStoreReader.class.getName());
 
     private final Console console;
     private final KeyStoreLoader loader = new KeyStoreLoader();
     private final TlsContextFactory contextFactory = new TlsContextFactory();
+
+    public ConsoleKeyStoreReader()
+    {
+        this(null);
+    }
 
     public ConsoleKeyStoreReader(Console console)
     {
@@ -35,19 +38,11 @@ public final class ConsoleKeyStoreReader
 
     public SSLContext readServerContext(Path path) throws CryptographyException
     {
-        char[] password = null;
+        char[] password = PasswordReader.read(console, "Contraseña del almacén de identidad TLS: ");
         SSLContext context;
-
         try
         {
-            password = console.readPassword("Contraseña del almacén de identidad TLS: ");
-            KeyStore store = loader.load(path, password);
-            context = contextFactory.createServerContext(store, password);
-        }
-        catch (IOError exception)
-        {
-            LOGGER.severe(CONSOLE_ERROR);
-            throw new CryptographyException(CONSOLE_ERROR, exception);
+            context = readServerContext(path, password);
         }
         finally
         {
@@ -57,9 +52,33 @@ public final class ConsoleKeyStoreReader
         return context;
     }
 
+    public SSLContext readServerContext(Path path, char[] password) throws CryptographyException
+    {
+        KeyStore store = loader.load(path, password);
+        SSLContext context = contextFactory.createServerContext(store, password);
+
+        return context;
+    }
+
     public SSLContext readClientContext(Path path) throws CryptographyException
     {
-        KeyStore store = readTrustStore(path);
+        char[] password = PasswordReader.read(console, "Contraseña de " + path.getFileName() + ": ");
+        SSLContext context;
+        try
+        {
+            context = readClientContext(path, password);
+        }
+        finally
+        {
+            clear(password);
+        }
+
+        return context;
+    }
+
+    public SSLContext readClientContext(Path path, char[] password) throws CryptographyException
+    {
+        KeyStore store = loader.load(path, password);
         SSLContext context = contextFactory.createClientContext(store);
 
         return context;
@@ -67,27 +86,11 @@ public final class ConsoleKeyStoreReader
 
     public PrivateKey readPrivateKey(Path path, String alias) throws CryptographyException
     {
-        char[] password = null;
+        char[] password = PasswordReader.read(console, "Contraseña del almacén de cifrado híbrido: ");
         PrivateKey privateKey;
-
         try
         {
-            password = console.readPassword("Contraseña del almacén de cifrado híbrido: ");
-            KeyStore store = loader.load(path, password);
-            X509Certificate certificate = loader.loadCertificate(store, alias);
-            RSAPublicKey publicKey = validateHybridCertificate(certificate);
-            privateKey = loader.loadPrivateKey(store, alias, password);
-            if (!(privateKey instanceof RSAPrivateKey)
-                || !((RSAPrivateKey) privateKey).getModulus().equals(publicKey.getModulus()))
-            {
-                LOGGER.severe("La llave privada híbrida no corresponde al certificado configurado.");
-                throw new CryptographyException("No fue posible preparar la llave privada de cifrado.");
-            }
-        }
-        catch (IOError exception)
-        {
-            LOGGER.severe(CONSOLE_ERROR);
-            throw new CryptographyException(CONSOLE_ERROR, exception);
+            privateKey = readPrivateKey(path, alias, password);
         }
         finally
         {
@@ -97,9 +100,41 @@ public final class ConsoleKeyStoreReader
         return privateKey;
     }
 
+    public PrivateKey readPrivateKey(Path path, String alias, char[] password) throws CryptographyException
+    {
+        KeyStore store = loader.load(path, password);
+        X509Certificate certificate = loader.loadCertificate(store, alias);
+        RSAPublicKey publicKey = validateHybridCertificate(certificate);
+        PrivateKey privateKey = loader.loadPrivateKey(store, alias, password);
+        if (!(privateKey instanceof RSAPrivateKey)
+            || !((RSAPrivateKey) privateKey).getModulus().equals(publicKey.getModulus()))
+        {
+            LOGGER.severe("La llave privada híbrida no corresponde al certificado configurado.");
+            throw new CryptographyException("No fue posible preparar la llave privada de cifrado.");
+        }
+
+        return privateKey;
+    }
+
     public PublicKey readPublicKey(Path path, String alias) throws CryptographyException
     {
-        KeyStore store = readTrustStore(path);
+        char[] password = PasswordReader.read(console, "Contraseña de " + path.getFileName() + ": ");
+        PublicKey publicKey;
+        try
+        {
+            publicKey = readPublicKey(path, alias, password);
+        }
+        finally
+        {
+            clear(password);
+        }
+
+        return publicKey;
+    }
+
+    public PublicKey readPublicKey(Path path, String alias, char[] password) throws CryptographyException
+    {
+        KeyStore store = loader.load(path, password);
         PublicKey publicKey;
 
         try
@@ -135,29 +170,6 @@ public final class ConsoleKeyStoreReader
         RSAPublicKey publicKey = (RSAPublicKey) key;
 
         return publicKey;
-    }
-
-    private KeyStore readTrustStore(Path path) throws CryptographyException
-    {
-        char[] password = null;
-        KeyStore store;
-
-        try
-        {
-            password = console.readPassword("Contraseña de %s: ", path.getFileName());
-            store = loader.load(path, password);
-        }
-        catch (IOError exception)
-        {
-            LOGGER.severe(CONSOLE_ERROR);
-            throw new CryptographyException(CONSOLE_ERROR, exception);
-        }
-        finally
-        {
-            clear(password);
-        }
-
-        return store;
     }
 
     private void clear(char[] password)

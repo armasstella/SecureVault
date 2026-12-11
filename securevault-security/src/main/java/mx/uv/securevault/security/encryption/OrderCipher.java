@@ -1,7 +1,6 @@
 package mx.uv.securevault.security.encryption;
 
 import java.io.Console;
-import java.io.IOError;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -14,6 +13,7 @@ import java.util.logging.Logger;
 import javax.crypto.SecretKey;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.KeyStoreLoader;
+import mx.uv.securevault.security.configuration.PasswordReader;
 
 public final class OrderCipher implements AutoCloseable
 {
@@ -36,12 +36,28 @@ public final class OrderCipher implements AutoCloseable
     public static OrderCipher read(Console console, Path path) throws CryptographyException
     {
         OrderCipher orderCipher = null;
-        char[] password = null;
+        char[] password = PasswordReader.read(console, "Contraseña del almacén de protección de órdenes: ");
+        try
+        {
+            orderCipher = read(new KeyStoreLoader().load(path, password), password);
+        }
+        finally
+        {
+            if (password != null)
+            {
+                Arrays.fill(password, '\0');
+            }
+        }
+
+        return orderCipher;
+    }
+
+    public static OrderCipher read(KeyStore store, char[] password) throws CryptographyException
+    {
+        OrderCipher orderCipher = null;
         byte[] encoded = null;
         try
         {
-            password = console.readPassword("Contraseña del almacén de protección de órdenes: ");
-            KeyStore store = new KeyStoreLoader().load(path, password);
             Key storedKey = store.getKey(KEY_ALIAS, password);
             if (storedKey instanceof SecretKey && ALGORITHM.equalsIgnoreCase(storedKey.getAlgorithm()))
             {
@@ -63,17 +79,8 @@ public final class OrderCipher implements AutoCloseable
             LOGGER.severe("El proveedor criptográfico no pudo recuperar la llave de órdenes.");
             throw new CryptographyException("No fue posible preparar el cifrado de órdenes.", exception);
         }
-        catch (IOError exception)
-        {
-            LOGGER.severe("No fue posible leer la contraseña de protección de órdenes.");
-            throw new CryptographyException("No fue posible preparar el cifrado de órdenes.", exception);
-        }
         finally
         {
-            if (password != null)
-            {
-                Arrays.fill(password, '\0');
-            }
             if (encoded != null)
             {
                 Arrays.fill(encoded, (byte) 0);

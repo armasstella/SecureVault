@@ -1,7 +1,6 @@
 package mx.uv.securevault.server.service;
 
 import java.io.Console;
-import java.io.IOError;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -21,6 +20,7 @@ import mx.uv.securevault.domain.authentication.UserIdentity;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.integrity.HmacSha256;
 import mx.uv.securevault.security.tls.KeyStoreLoader;
+import mx.uv.securevault.security.configuration.PasswordReader;
 
 public final class JwtTokenService implements AutoCloseable
 {
@@ -56,12 +56,28 @@ public final class JwtTokenService implements AutoCloseable
     public static JwtTokenService read(Console console, Path path) throws CryptographyException
     {
         JwtTokenService tokens;
-        char[] password = null;
+        char[] password = PasswordReader.read(console, "Contraseña del almacén de protección MFA y JWT: ");
+        try
+        {
+            tokens = read(new KeyStoreLoader().load(path, password), password);
+        }
+        finally
+        {
+            if (password != null)
+            {
+                Arrays.fill(password, '\0');
+            }
+        }
+
+        return tokens;
+    }
+
+    public static JwtTokenService read(KeyStore store, char[] password) throws CryptographyException
+    {
+        JwtTokenService tokens;
         byte[] encodedKey = null;
         try
         {
-            password = console.readPassword("Contraseña del almacén de protección MFA y JWT: ");
-            KeyStore store = new KeyStoreLoader().load(path, password);
             Key storedKey = store.getKey(KEY_ALIAS, password);
             if (storedKey instanceof SecretKey
                 && (ALGORITHM.equalsIgnoreCase(storedKey.getAlgorithm())
@@ -85,17 +101,8 @@ public final class JwtTokenService implements AutoCloseable
             LOGGER.severe("El proveedor criptográfico no pudo recuperar la llave JWT.");
             throw new CryptographyException("No fue posible preparar la firma JWT.", exception);
         }
-        catch (IOError exception)
-        {
-            LOGGER.severe("No fue posible leer la contraseña del almacén JWT.");
-            throw new CryptographyException("No fue posible preparar la firma JWT.", exception);
-        }
         finally
         {
-            if (password != null)
-            {
-                Arrays.fill(password, '\0');
-            }
             if (encodedKey != null)
             {
                 Arrays.fill(encodedKey, (byte) 0);
@@ -115,11 +122,11 @@ public final class JwtTokenService implements AutoCloseable
             String payload = PAYLOAD_PREFIX + identity.getId() + "\",\"role\":\""
                 + identity.getRole().name() + "\",\"iat\":" + issuedAt + ",\"exp\":"
                 + expiresAt + ",\"jti\":\"" + UUID.randomUUID() + "\"}";
-            String signingInput = HEADER + "." + ENCODER.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
-            byte[] signature = hmac.generate(signingInput.getBytes(StandardCharsets.US_ASCII), key).orElse(null);
+            String unsignedToken = HEADER + "." + ENCODER.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+            byte[] signature = hmac.generate(unsignedToken.getBytes(StandardCharsets.US_ASCII), key).orElse(null);
             if (signature != null)
             {
-                token = signingInput + "." + ENCODER.encodeToString(signature);
+                token = unsignedToken + "." + ENCODER.encodeToString(signature);
                 Arrays.fill(signature, (byte) 0);
             }
         }
@@ -158,10 +165,10 @@ public final class JwtTokenService implements AutoCloseable
         {
             signature = DECODER.decode(parts[2]);
             payload = DECODER.decode(parts[1]);
-            String signingInput = parts[0] + "." + parts[1];
+            String unsignedToken = parts[0] + "." + parts[1];
             if (ENCODER.encodeToString(signature).equals(parts[2])
                 && ENCODER.encodeToString(payload).equals(parts[1])
-                && hmac.verify(signingInput.getBytes(StandardCharsets.US_ASCII), key, signature))
+                && hmac.verify(unsignedToken.getBytes(StandardCharsets.US_ASCII), key, signature))
             {
                 claims = parseClaims(new String(payload, StandardCharsets.UTF_8));
             }

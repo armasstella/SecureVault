@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
+import java.security.KeyStore;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.logging.Logger;
@@ -36,7 +37,11 @@ import mx.uv.securevault.server.service.AuditService;
 import mx.uv.securevault.security.encryption.OrderCipher;
 import mx.uv.securevault.server.service.SessionService;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
+import mx.uv.securevault.security.configuration.WindowsCredentialStore;
+import mx.uv.securevault.security.configuration.WindowsCredentialStore.Profile;
+import mx.uv.securevault.security.logging.LogConfiguration;
 import mx.uv.securevault.security.exceptions.CryptographyException;
+import mx.uv.securevault.security.tls.KeyStoreLoader;
 import mx.uv.securevault.security.tls.TlsContextFactory;
 import mx.uv.securevault.server.communication.ServerRequestHandler;
 
@@ -47,6 +52,10 @@ public final class ServerApplication
     private static final int DEFAULT_WORKERS = 8;
     private static final int MAX_WORKERS = 16;
     private static final int MAX_RATE = 1000;
+    private static final int TLS_IDENTITY_PASSWORD = 0;
+    private static final int DATABASE_PASSWORD = 1;
+    private static final int DATABASE_TRUST_PASSWORD = 2;
+    private static final int APPLICATION_KEYS_PASSWORD = 3;
     private static final String WORKERS_PROPERTY = "securevault.maxConnections";
     private static final String RATE_PROPERTY = "securevault.connectionsPerSecond";
     private static final Logger LOGGER = Logger.getLogger(ServerApplication.class.getName());
@@ -55,14 +64,17 @@ public final class ServerApplication
     {
         boolean success = false;
         Console console = System.console();
-        if (args.length == ARGUMENT_COUNT && console != null)
+        if (args.length == ARGUMENT_COUNT)
         {
-            ServerApplication application = new ServerApplication();
-            success = application.start(args, console);
+            if (LogConfiguration.start("server", console))
+            {
+                ServerApplication application = new ServerApplication();
+                success = application.start(args);
+            }
         }
         else
         {
-            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, dirección de escucha, puerto, almacén de confianza MySQL y almacén MFA/JWT/órdenes.");
+            LOGGER.severe("Configura los argumentos de inicio con identidad TLS, dirección de escucha, puerto, almacén de confianza MySQL y almacén MFA/JWT/órdenes.");
         }
         if (!success)
         {
@@ -70,7 +82,7 @@ public final class ServerApplication
         }
     }
 
-    private boolean start(String[] args, Console console)
+    private boolean start(String[] args)
     {
         boolean success = false;
         NetworkConfiguration configuration = new NetworkConfiguration();
@@ -79,51 +91,56 @@ public final class ServerApplication
         Optional<Integer> rate = configuration.readLimit(RATE_PROPERTY, CONNECTIONS_PER_SECOND, MAX_RATE);
         if (address.isPresent() && workers.isPresent() && rate.isPresent())
         {
-            DatabaseConfiguration databaseConfiguration = new DatabaseConfiguration();
-            MySqlConnectionFactory configuredDatabase = databaseConfiguration.read(console, args[3]);
-            if (configuredDatabase != null)
+            Optional<byte[]> configuredPsk = new PskConfiguration().load();
+            if (configuredPsk.isPresent())
             {
-                byte[] psk = null;
-                try (MySqlConnectionFactory database = configuredDatabase)
+                byte[] psk = configuredPsk.get();
+                try
                 {
-                    DatabaseHealthCheck healthCheck = new DatabaseHealthCheck(database);
-                    if (healthCheck.verify())
+                    Optional<WindowsCredentialStore> protectedProfile = WindowsCredentialStore.open(Profile.SERVER);
+                    if (protectedProfile.isPresent())
                     {
-                        Optional<byte[]> configured = new PskConfiguration().load();
-                        if (configured.isPresent())
+                        try (WindowsCredentialStore credentials = protectedProfile.get();
+                             MySqlConnectionFactory database = new DatabaseConfiguration().prepare(Paths.get(args[3]),
+                                 credentials.password(DATABASE_PASSWORD), credentials.password(DATABASE_TRUST_PASSWORD)))
                         {
-                            psk = configured.get();
-                            ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
-                            SSLContext identity = reader.readServerContext(Paths.get(args[0]));
-                            try (MfaSecretCipher secretCipher = MfaSecretCipher.read(console, Paths.get(args[4]));
-                                 JwtTokenService tokens = JwtTokenService.read(console, Paths.get(args[4]));
-                                 OrderCipher orderCipher = OrderCipher.read(console, Paths.get(args[4])))
+                            if (database != null)
                             {
-                                AuditChainRepository audit = new AuditChainRepository(database);
-                                OrderRepository repository = new OrderRepository(database, audit);
-                                OrderIntegrityVerifier integrity = new OrderIntegrityVerifier(repository, orderCipher);
-                                OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher, integrity);
-                                PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
-                                MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
-                                SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
-                                OrderAuthorizationService authorizations = new OrderAuthorizationService(repository, integrity, mfa);
-                                AuditService auditor = new AuditService(new AuditReadRepository(database), audit, repository, integrity);
-                                RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations, audit, auditor);
-                                ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
-                                ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
-                                TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
-                                success = listen(identity, address.get(), service);
-                            }
-                            catch (CryptographyException exception)
-                            {
-                                LOGGER.severe("No fue posible preparar las llaves de protección del servidor.");
+                                ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader();
+                                SSLContext identity = reader.readServerContext(Paths.get(args[0]),
+                                    credentials.password(TLS_IDENTITY_PASSWORD));
+                                char[] keyStorePassword = credentials.password(APPLICATION_KEYS_PASSWORD);
+                                KeyStore applicationKeys = new KeyStoreLoader().load(Paths.get(args[4]), keyStorePassword);
+                                try (MfaSecretCipher secretCipher = MfaSecretCipher.read(applicationKeys, keyStorePassword);
+                                     JwtTokenService tokens = JwtTokenService.read(applicationKeys, keyStorePassword);
+                                     OrderCipher orderCipher = OrderCipher.read(applicationKeys, keyStorePassword))
+                                {
+                                    credentials.close();
+                                    if (new DatabaseHealthCheck(database).verify())
+                                    {
+                                        AuditChainRepository audit = new AuditChainRepository(database);
+                                        OrderRepository repository = new OrderRepository(database, audit);
+                                        OrderIntegrityVerifier integrity = new OrderIntegrityVerifier(repository, orderCipher);
+                                        OrderRegistrationService orders = new OrderRegistrationService(repository, orderCipher, integrity);
+                                        PasswordVerificationService passwords = new PasswordVerificationService(new UserRepository(database), new PasswordHasher());
+                                        MfaVerificationService mfa = new MfaVerificationService(new MfaRepository(database), secretCipher);
+                                        SessionService sessions = new SessionService(tokens, new RevokedTokenRepository(database));
+                                        OrderAuthorizationService authorizations = new OrderAuthorizationService(repository, integrity, mfa);
+                                        AuditService auditor = new AuditService(new AuditReadRepository(database), audit, repository, integrity);
+                                        RequestDispatcher dispatcher = new RequestDispatcher(passwords, mfa, sessions, orders, authorizations, audit, auditor);
+                                        ServerRequestHandler handler = new ServerRequestHandler(psk, dispatcher);
+                                        ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                                        TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                                        success = listen(identity, address.get(), service);
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 catch (CryptographyException exception)
                 {
-                    System.err.println("No fue posible iniciar la comunicación segura.");
+                    LOGGER.severe("No fue posible preparar los almacenes criptográficos del servidor.");
                 }
                 catch (InvalidPathException exception)
                 {
@@ -131,10 +148,7 @@ public final class ServerApplication
                 }
                 finally
                 {
-                    if (psk != null)
-                    {
-                        Arrays.fill(psk, (byte) 0);
-                    }
+                    Arrays.fill(psk, (byte) 0);
                 }
             }
         }

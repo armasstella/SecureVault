@@ -28,9 +28,17 @@ public final class MySqlConnectionFactory implements AutoCloseable
 
     public Connection open() throws SQLException
     {
-        Properties properties = createProperties();
-        Connection connection = DriverManager.getConnection(DATABASE_URL, properties);
-        properties.clear();
+        Properties properties = new Properties();
+        Connection connection;
+        try
+        {
+            configureProperties(properties);
+            connection = DriverManager.getConnection(DATABASE_URL, properties);
+        }
+        finally
+        {
+            properties.clear();
+        }
 
         return connection;
     }
@@ -42,9 +50,8 @@ public final class MySqlConnectionFactory implements AutoCloseable
         Arrays.fill(trustStorePassword, '\0');
     }
 
-    private synchronized Properties createProperties()
+    private synchronized void configureProperties(Properties properties)
     {
-        Properties properties = new Properties();
         properties.setProperty("user", DATABASE_USER);
         properties.setProperty("password", new String(databasePassword));
         properties.setProperty("sslMode", "VERIFY_CA");
@@ -63,7 +70,5 @@ public final class MySqlConnectionFactory implements AutoCloseable
         properties.setProperty("allowUrlInLocalInfile", "false");
         properties.setProperty("useServerPrepStmts", "true");
         properties.setProperty("sessionVariables", SESSION_VARIABLES);
-
-        return properties;
     }
 }

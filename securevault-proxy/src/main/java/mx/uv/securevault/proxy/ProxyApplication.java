@@ -17,6 +17,9 @@ import mx.uv.securevault.contracts.communication.TlsConnectionListener;
 import mx.uv.securevault.proxy.communication.ProxyRequestHandler;
 import mx.uv.securevault.security.authentication.PskConfiguration;
 import mx.uv.securevault.security.configuration.ConsoleKeyStoreReader;
+import mx.uv.securevault.security.configuration.WindowsCredentialStore;
+import mx.uv.securevault.security.configuration.WindowsCredentialStore.Profile;
+import mx.uv.securevault.security.logging.LogConfiguration;
 import mx.uv.securevault.security.exceptions.CryptographyException;
 import mx.uv.securevault.security.tls.TlsContextFactory;
 
@@ -27,6 +30,9 @@ public final class ProxyApplication
     private static final int DEFAULT_WORKERS = 8;
     private static final int MAX_WORKERS = 16;
     private static final int MAX_RATE = 1000;
+    private static final int TLS_IDENTITY_PASSWORD = 0;
+    private static final int SERVER_TRUST_PASSWORD = 1;
+    private static final int HYBRID_IDENTITY_PASSWORD = 2;
     private static final String WORKERS_PROPERTY = "securevault.maxConnections";
     private static final String RATE_PROPERTY = "securevault.connectionsPerSecond";
     private static final String HYBRID_ALIAS = "proxy-hybrid";
@@ -36,14 +42,17 @@ public final class ProxyApplication
     {
         boolean success = false;
         Console console = System.console();
-        if (args.length == ARGUMENT_COUNT && console != null)
+        if (args.length == ARGUMENT_COUNT)
         {
-            ProxyApplication application = new ProxyApplication();
-            success = application.start(args, console);
+            if (LogConfiguration.start("proxy", console))
+            {
+                ProxyApplication application = new ProxyApplication();
+                success = application.start(args);
+            }
         }
         else
         {
-            LOGGER.severe("Ejecuta desde una terminal con identidad TLS, confianza del servidor, identidad híbrida, dirección de escucha, puerto, host del servidor y puerto del servidor.");
+            LOGGER.severe("Configura los argumentos de inicio con identidad TLS, confianza del servidor, identidad híbrida, dirección de escucha, puerto, host del servidor y puerto del servidor.");
         }
         if (!success)
         {
@@ -51,7 +60,7 @@ public final class ProxyApplication
         }
     }
 
-    private boolean start(String[] args, Console console)
+    private boolean start(String[] args)
     {
         boolean success = false;
         NetworkConfiguration configuration = new NetworkConfiguration();
@@ -67,14 +76,26 @@ public final class ProxyApplication
                 byte[] psk = configured.get();
                 try
                 {
-                    ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader(console);
-                    SSLContext identity = reader.readServerContext(Paths.get(args[0]));
-                    SSLContext backendContext = reader.readClientContext(Paths.get(args[1]));
-                    PrivateKey privateKey = reader.readPrivateKey(Paths.get(args[2]), HYBRID_ALIAS);
-                    ProxyRequestHandler handler = new ProxyRequestHandler(backendContext, privateKey, psk, backend.get());
-                    ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
-                    TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
-                    success = listen(identity, address.get(), service);
+                    Optional<WindowsCredentialStore> protectedProfile = WindowsCredentialStore.open(Profile.PROXY);
+                    if (protectedProfile.isPresent())
+                    {
+                        SSLContext identity;
+                        ProxyRequestHandler handler;
+                        try (WindowsCredentialStore credentials = protectedProfile.get())
+                        {
+                            ConsoleKeyStoreReader reader = new ConsoleKeyStoreReader();
+                            identity = reader.readServerContext(Paths.get(args[0]),
+                                credentials.password(TLS_IDENTITY_PASSWORD));
+                            SSLContext backendContext = reader.readClientContext(Paths.get(args[1]),
+                                credentials.password(SERVER_TRUST_PASSWORD));
+                            PrivateKey privateKey = reader.readPrivateKey(Paths.get(args[2]), HYBRID_ALIAS,
+                                credentials.password(HYBRID_IDENTITY_PASSWORD));
+                            handler = new ProxyRequestHandler(backendContext, privateKey, psk, backend.get());
+                        }
+                        ConnectionRateLimiter limiter = new ConnectionRateLimiter(rate.get());
+                        TlsConnectionListener service = new TlsConnectionListener(handler, limiter, workers.get());
+                        success = listen(identity, address.get(), service);
+                    }
                 }
                 catch (CryptographyException exception)
                 {

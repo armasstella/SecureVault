@@ -1,13 +1,13 @@
 package mx.uv.securevault.dataaccess.connection;
 
 import java.io.Console;
-import java.io.IOError;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.logging.Logger;
+import mx.uv.securevault.security.configuration.PasswordReader;
 
 public final class DatabaseConfiguration
 {
@@ -25,10 +25,10 @@ public final class DatabaseConfiguration
             Path trustStore = Paths.get(trustStorePath).toAbsolutePath().normalize();
             if (Files.isRegularFile(trustStore) && Files.isReadable(trustStore))
             {
-                databasePassword = console.readPassword("Contraseña de securevault_app: ");
+                databasePassword = PasswordReader.read(console, "Contraseña de securevault_app: ");
                 if (databasePassword != null && databasePassword.length > 0)
                 {
-                    trustStorePassword = console.readPassword("Contraseña del almacén de confianza MySQL: ");
+                    trustStorePassword = PasswordReader.read(console, "Contraseña del almacén de confianza MySQL: ");
                     if (trustStorePassword != null && trustStorePassword.length > 0)
                     {
                         connectionFactory = new MySqlConnectionFactory(trustStore, databasePassword,
@@ -40,10 +40,6 @@ public final class DatabaseConfiguration
             {
                 failureMessage = "El almacén de confianza MySQL no está disponible.";
             }
-        }
-        catch (IOError exception)
-        {
-            failureMessage = "No fue posible leer la configuración desde la consola.";
         }
         catch (InvalidPathException exception)
         {
@@ -65,6 +61,23 @@ public final class DatabaseConfiguration
         if (connectionFactory == null)
         {
             LOGGER.severe(failureMessage);
+        }
+
+        return connectionFactory;
+    }
+
+    public MySqlConnectionFactory prepare(Path trustStore, char[] databasePassword, char[] trustStorePassword)
+    {
+        MySqlConnectionFactory connectionFactory = null;
+        if (Files.isRegularFile(trustStore) && Files.isReadable(trustStore)
+            && databasePassword.length > 0 && trustStorePassword.length > 0)
+        {
+            connectionFactory = new MySqlConnectionFactory(trustStore, databasePassword.clone(),
+                trustStorePassword.clone());
+        }
+        else
+        {
+            LOGGER.severe("La configuración protegida de acceso a MySQL está incompleta.");
         }
 
         return connectionFactory;
