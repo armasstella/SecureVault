@@ -70,7 +70,7 @@ public final class AuditWorkspaceController
         auditSummaryLabel.setText("Consultando registros…");
         if (verify)
         {
-            auditSummaryLabel.setText("Verificando firmas, documentos y bitácora…");
+            auditSummaryLabel.setText("Ejecutando auditoría…");
         }
         navigator.audit(verify, status -> finishAudit(status, verify));
     }
@@ -108,18 +108,18 @@ public final class AuditWorkspaceController
         if (verify)
         {
             summary.append("\nÓrdenes íntegras: ").append(countOrders(orders, Verification.VALID))
-                .append(". Inconsistencias: ").append(invalidOrders)
+                .append(". Con inconsistencias: ").append(invalidOrders)
                 .append(". No verificables: ").append(orderErrors).append('.');
             appendChainSummary(summary);
-            summary.append("\nLas órdenes y la bitácora se consultan en momentos distintos.");
+            summary.append("\nLa consulta de órdenes, la lista de eventos y la verificación de la cadena corresponden a momentos distintos.");
         }
         if (status == ResultCode.INTEGRITY_REJECTED)
         {
-            summary.append("\nSe detectó una estructura de registro inconsistente.");
+            summary.append("\nSe encontró un registro con un formato inconsistente.");
         }
         if (incomplete)
         {
-            summary.append("\nConsulta incompleta o con errores. No certifica la integridad total.");
+            summary.append("\nEl resultado está incompleto. No se pudo confirmar la integridad de todos los registros.");
         }
         auditSummaryLabel.setText(summary.toString());
         if (incomplete || invalidOrders > 0 || (verify && (chain == null || !chain.isValid())))
@@ -136,21 +136,21 @@ public final class AuditWorkspaceController
         }
         else if (chain.isValid())
         {
-            summary.append("\nBitácora íntegra en su instantánea de verificación. Registros: ")
+            summary.append("\nCadena de la bitácora íntegra al verificarla. Registros verificados: ")
                 .append(chain.getVerifiedRecords()).append('.');
         }
         else
         {
-            summary.append("\nALERTA: ruptura de la cadena SHA-256. Registros previos verificados: ")
+            summary.append("\nSe detectó una inconsistencia en la cadena de la bitácora. Registros verificados antes del fallo: ")
                 .append(chain.getVerifiedRecords()).append('.');
             if (chain.getFirstInvalidId() > 0)
             {
-                summary.append(" Primera inconsistencia esperada en el registro ")
+                summary.append(" Primera inconsistencia en el registro ")
                     .append(chain.getFirstInvalidId()).append('.');
             }
             else
             {
-                summary.append(" La cabeza de la bitácora no coincide.");
+                summary.append(" El cierre de la cadena no coincide con lo registrado.");
             }
         }
     }
@@ -176,7 +176,7 @@ public final class AuditWorkspaceController
             long id = Long.parseLong(row.getIdentifier());
             if (id <= chain.getVerifiedRecords())
             {
-                integrity = "ID en prefijo verificado";
+                integrity = "ID en el tramo verificado";
             }
             else
             {

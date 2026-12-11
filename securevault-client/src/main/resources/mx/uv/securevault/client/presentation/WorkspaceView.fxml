@@ -77,7 +77,6 @@
                                                             <Region HBox.hgrow="ALWAYS"/>
                                                             <Button text="Firmar y enviar orden" onAction="#handleRegister" styleClass="primary-button"/>
                                                         </HBox>
-                                                        <Label text="El envío de órdenes se habilitará al integrar la firma y persistencia." wrapText="true" styleClass="muted-text"/>
                                                     </children>
                                                 </VBox>
                                                 <VBox GridPane.columnIndex="1" minWidth="0" spacing="18">

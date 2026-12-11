@@ -13,16 +13,16 @@
     <children>
         <VBox spacing="5">
             <Label text="Auditoría de seguridad" styleClass="page-heading"/>
-            <Label text="Consulta órdenes y eventos; verifica su integridad criptográfica." wrapText="true" styleClass="muted-text"/>
+            <Label text="La auditoría verifica las órdenes y la cadena completa de la bitácora, sin importar qué fila selecciones." wrapText="true" styleClass="muted-text"/>
         </VBox>
         <VBox VBox.vgrow="ALWAYS" spacing="14" styleClass="workspace-card">
             <HBox alignment="CENTER_LEFT" spacing="12">
                 <Label text="Registros de seguridad" styleClass="section-heading"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Button text="Actualizar" onAction="#handleRefresh" styleClass="secondary-button"/>
-                <Button text="Verificar integridad" onAction="#handleVerify" styleClass="primary-button"/>
+                <Button text="Ejecutar auditoría" onAction="#handleVerify" styleClass="primary-button"/>
             </HBox>
-            <Label fx:id="auditSummaryLabel" text="Pulsa Verificar integridad para ejecutar la auditoría." wrapText="true" maxWidth="Infinity" styleClass="feedback-text"/>
+            <Label fx:id="auditSummaryLabel" text="Pulsa Actualizar para consultar los registros o Ejecutar auditoría para comprobar su integridad." wrapText="true" maxWidth="Infinity" styleClass="feedback-text"/>
             <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE">
                 <tabs>
                     <Tab text="Órdenes">

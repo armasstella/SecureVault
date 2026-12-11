@@ -58,6 +58,7 @@ public final class WorkspaceController
     @FXML private VBox operatorPane;
     @FXML private VBox authorizerPane;
     @FXML private VBox auditorPane;
+    @FXML private AuditWorkspaceController auditViewController;
     @FXML private TextField beneficiaryField;
     @FXML private TextField amountField;
     @FXML private TextArea descriptionField;
@@ -87,6 +88,7 @@ public final class WorkspaceController
         setPane(auditorPane, role == Role.AUDITOR);
         operatorPane.disableProperty().bind(navigator.busyProperty());
         authorizerPane.disableProperty().bind(navigator.busyProperty());
+        auditorPane.disableProperty().bind(navigator.busyProperty());
         removeDocumentButton.setDisable(true);
         messageTimeout.setOnFinished(event -> clearMessage());
         if (role == Role.OPERATOR)
@@ -96,6 +98,10 @@ public final class WorkspaceController
         else if (role == Role.AUTHORIZER)
         {
             configurePendingOrders();
+        }
+        else if (role == Role.AUDITOR)
+        {
+            auditViewController.configure(navigator);
         }
     }
 
